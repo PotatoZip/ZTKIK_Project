@@ -4,8 +4,8 @@ JSON round-trip."""
 import numpy as np
 import pytest
 
-from fraud_ae import threshold as th
 from fraud_ae.config import ThresholdConfig
+from fraud_ae.scoring import threshold as th
 
 
 def test_quantile_threshold_yields_target_fpr():
@@ -83,8 +83,8 @@ def test_threshold_json_round_trip(tmp_path):
 
 
 def test_hour_segmented_threshold_normalises_each_segment_to_the_target():
-    from fraud_ae import threshold as th
     from fraud_ae.config import ThresholdConfig
+    from fraud_ae.scoring import threshold as th
 
     rng = np.random.default_rng(0)
     n = 20_000
@@ -111,7 +111,7 @@ def test_hour_segmented_threshold_normalises_each_segment_to_the_target():
 
 
 def test_threshold_json_round_trip_keeps_segments(tmp_path):
-    from fraud_ae import threshold as th
+    from fraud_ae.scoring import threshold as th
 
     r = th.ThresholdResult("quantile_by_hour", 0.009, 1.0, 0.009, None, segments={"night": 2.0})
     th.save_threshold(r, tmp_path)

@@ -5,10 +5,10 @@ import json
 import numpy as np
 import pytest
 
-from fraud_ae import baselines as bl
 from fraud_ae.config import Config, EvalConfig
-from fraud_ae.evaluate import load_metrics
-from fraud_ae.threshold import load_threshold
+from fraud_ae.evaluation.evaluate import load_metrics
+from fraud_ae.models import baselines as bl
+from fraud_ae.scoring.threshold import load_threshold
 
 CFG = Config(eval=EvalConfig(bootstrap_samples=50))
 
@@ -177,6 +177,6 @@ def test_comparison_groups_data_seed_families_without_val_frauds(tmp_path):
     assert fams["ae_pooled"]["val"] == [] and sorted(fams["ae_pooled"]["test"]) == [0.85, 0.9, 0.95]
     md = bl.comparison_markdown(rows)
     assert "| `ae_pooled` | 3 | n/a | 90.0% ± 5.0% |" in md
-    from fraud_ae.plots import seed_variance
+    from fraud_ae.reporting.plots import seed_variance
 
     assert seed_variance(fams, tmp_path / "sv.png").exists()

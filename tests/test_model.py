@@ -1,7 +1,7 @@
 import torch
 
 from fraud_ae.config import ModelConfig
-from fraud_ae.model import build_model, count_parameters
+from fraud_ae.models.model import build_model, count_parameters
 
 
 def test_forward_shape_and_size():
@@ -30,7 +30,7 @@ def test_batch_norm_and_dropout_flags():
 
 
 def test_vae_shapes_loss_and_seeded_reconstruction_nll():
-    from fraud_ae.model import VariationalAutoencoder
+    from fraud_ae.models.model import VariationalAutoencoder
 
     cfg = ModelConfig(kind="vae")
     torch.manual_seed(0)

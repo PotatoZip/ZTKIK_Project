@@ -22,7 +22,7 @@ from .config import (
     load_config,
     validate,
 )
-from .data import DataError
+from .dataset.data import DataError
 
 SYNTHETIC_CSV = "data/raw/synthetic.csv"
 SYNTHETIC_SUFFIX = "_synthetic"
@@ -39,7 +39,7 @@ def _add_config(p: argparse.ArgumentParser) -> None:
 
 
 def _add_run(p: argparse.ArgumentParser, required: bool = True) -> None:
-    p.add_argument("--run", required=required, help="run directory, e.g. runs/ae_base")
+    p.add_argument("--run", required=required, help="run directory, e.g. runs/ae/ae_base")
 
 
 def _add_data_seed(p: argparse.ArgumentParser) -> None:
@@ -108,8 +108,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--suffix",
-        help="run-name suffix, runs/baseline_<name><suffix> (default: '_temporal' for a temporal "
-        "split, else none); use e.g. '_pooled' so a second protocol never overwrites runs",
+        help="run-name suffix, runs/baselines/baseline_<name><suffix> (default: '_temporal' for a "
+        "temporal split, else none); use e.g. '_pooled' so a second protocol never overwrites runs",
     )
     _add_data_seed(p)
 
@@ -117,9 +117,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--runs",
         nargs="*",
-        help="run directories (default: every runs/* with metrics.json, synthetic ones excluded)",
+        help="run directories (default: every runs/*/* with metrics.json, synthetic ones excluded)",
     )
-    p.add_argument("--out", default="results/comparison.md", help="Markdown output")
+    p.add_argument("--out", default="results/v1/comparison.md", help="Markdown output")
     p.add_argument("--figures-dir", default="report/figures", help="where the figures go")
     p.add_argument(
         "--figure-prefix", default="", help="prefix for the figure file names (e.g. v2_protocol_)"
@@ -174,7 +174,9 @@ def build_parser() -> argparse.ArgumentParser:
             "--ae-run",
             help="legit-only AE run for hybrid/fine-tuned methods (default: supervised.ae_run)",
         )
-        p.add_argument("--suffix", default="", help="run-name suffix, runs/sup_<method><suffix>")
+        p.add_argument(
+            "--suffix", default="", help="run-name suffix, runs/supervised/sup_<method><suffix>"
+        )
         p.add_argument("--seed", type=int, help="override train.seed (model-seed variance)")
         p.add_argument(
             "--synthetic", action="store_true", help=f"read <processed_dir>{SYNTHETIC_SUFFIX}"
@@ -186,12 +188,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Phase 10: rolling threshold on the temporal split, winner variance, evasion probe",
     )
     _add_config(p)
-    p.add_argument("--temporal-config", default="configs/ablation_temporal.toml")
+    p.add_argument("--temporal-config", default="configs/ablations/ablation_temporal.toml")
     p.add_argument(
-        "--temporal-ae-run", default="runs/ae_temporal", help="legit-only AE of the temporal split"
+        "--temporal-ae-run",
+        default="runs/ae/ae_temporal",
+        help="legit-only AE of the temporal split",
     )
     p.add_argument(
-        "--ae-run", default="runs/ae_pooled", help="legit-only AE of the pooled split (evasion)"
+        "--ae-run", default="runs/ae/ae_pooled", help="legit-only AE of the pooled split (evasion)"
     )
     p.add_argument(
         "--variance-runs", nargs="*", default=["sup_hgb", "sup_neg_ae"], help="run families"
@@ -200,15 +204,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--windows", type=int, default=8, help="rolling windows over the last 40 %% of traffic"
     )
     p.add_argument("--evasion-steps", type=int, default=200)
-    p.add_argument("--out", default="results/v2_robustness.md")
+    p.add_argument("--out", default="results/v2/v2_robustness.md")
     p.add_argument("--figures-dir", default="report/figures")
     p.add_argument("--synthetic", action="store_true", help="synthetic splits and runs")
 
     p = sub.add_parser(
-        "few-label", help="Phase 9: few-label table + figure from runs/*/few_label.json"
+        "few-label", help="Phase 9: few-label table + figure from runs/*/*/few_label.json"
     )
     p.add_argument("--runs", nargs="+", required=True, help="supervised run directories")
-    p.add_argument("--out", default="results/v2_few_label.md")
+    p.add_argument("--out", default="results/v2/v2_few_label.md")
     p.add_argument("--figure", default="report/figures/v2_few_label.png")
     p.add_argument("--reference", help="legit-only run directory drawn as a horizontal line")
 
@@ -241,13 +245,13 @@ def cmd_prepare(
     figures_dir: str | None = None,
     data_seed: int | None = None,
 ) -> int:
-    from .data import prepare, split_table_markdown
+    from .dataset.data import prepare, split_table_markdown
 
     root = project_root()
     cfg = _with_data_seed(cfg, data_seed)
     dcfg = cfg.data
     if synthetic:
-        from .synthetic import write_synthetic_csv
+        from .dataset.synthetic import write_synthetic_csv
 
         write_synthetic_csv(root / SYNTHETIC_CSV)
         dcfg = dataclasses.replace(
@@ -289,8 +293,8 @@ def cmd_train(
     seed: int | None = None,
     data_seed: int | None = None,
 ) -> int:
-    from .data import load_splits
-    from .train import load_summary, train
+    from .dataset.data import load_splits
+    from .models.train import load_summary, train
 
     cfg = _with_data_seed(cfg, data_seed)
     overrides = {k: v for k, v in (("epochs", epochs), ("seed", seed)) if v is not None}
@@ -330,11 +334,11 @@ def cmd_threshold(
     The config comes from the run's own ``config.toml`` snapshot so that scoring always matches
     the model that was trained; CLI flags override single fields.
     """
-    from .data import SCALER_FILE, hours_from_features, load_splits
-    from .plots import score_histogram
-    from .scoring import calibrate, save_calibration, save_scores, score
-    from .threshold import choose_threshold, hour_segmented_threshold, save_threshold
-    from .train import CONFIG_FILE, load_model
+    from .dataset.data import SCALER_FILE, hours_from_features, load_splits
+    from .models.train import CONFIG_FILE, load_model
+    from .reporting.plots import score_histogram
+    from .scoring.scoring import calibrate, save_calibration, save_scores, score
+    from .scoring.threshold import choose_threshold, hour_segmented_threshold, save_threshold
 
     cfg = load_config(run / CONFIG_FILE)
     if method:
@@ -405,18 +409,18 @@ def cmd_threshold(
 def cmd_evaluate(run: Path, synthetic: bool = False) -> int:
     """Phase 4: read the test scores and the val-chosen threshold, compute ``metrics.json`` and
     the figures. This is the first (and only) place where test labels are read."""
-    from .data import load_splits
-    from .evaluate import evaluate, per_feature_summary, save_metrics
-    from .plots import (
+    from .dataset.data import load_splits
+    from .evaluation.evaluate import evaluate, per_feature_summary, save_metrics
+    from .models.train import CONFIG_FILE, load_model
+    from .reporting.plots import (
         per_feature_residuals,
         recall_vs_fpr,
         roc_pr_curves,
         score_histogram,
         threshold_sweep,
     )
-    from .scoring import load_scores, residuals
-    from .threshold import load_threshold
-    from .train import CONFIG_FILE, load_model
+    from .scoring.scoring import load_scores, residuals
+    from .scoring.threshold import load_threshold
 
     cfg = load_config(run / CONFIG_FILE)
     th = load_threshold(run)
@@ -488,9 +492,9 @@ def cmd_baselines(
     data_seed: int | None = None,
 ) -> int:
     """Phase 5: PCA(k) and Isolation Forest on the same splits, same threshold rule and
-    evaluator as the AE; one run directory each under ``runs/``."""
-    from .baselines import run_baselines
-    from .data import load_splits
+    evaluator as the AE; one run directory each under ``runs/baselines/``."""
+    from .dataset.data import load_splits
+    from .models.baselines import run_baselines
 
     cfg = _with_data_seed(cfg, data_seed)
     splits = load_splits(_processed_dir(cfg, synthetic))
@@ -500,7 +504,7 @@ def cmd_baselines(
     suffix += (f"{DATA_SEED_SUFFIX}{data_seed}" if data_seed is not None else "") + (
         SYNTHETIC_SUFFIX if synthetic else ""
     )
-    results = run_baselines(cfg, splits, project_root() / "runs", suffix=suffix)
+    results = run_baselines(cfg, splits, project_root() / "runs" / "baselines", suffix=suffix)
     for name, m in results.items():
         at, b = m["at_threshold"], m["baseline"]
         extra = (
@@ -520,8 +524,8 @@ def cmd_baselines(
 def cmd_compare(
     runs: list[str] | None, out: str, figures_dir: str | None, figure_prefix: str = ""
 ) -> int:
-    from .baselines import write_comparison
-    from .evaluate import METRICS_FILE
+    from .evaluation.evaluate import METRICS_FILE
+    from .models.baselines import write_comparison
 
     root = project_root()
     if runs:
@@ -529,7 +533,7 @@ def cmd_compare(
     else:
         dirs = sorted(
             d
-            for d in (root / "runs").glob("*")
+            for d in (root / "runs").glob("*/*")
             if (d / METRICS_FILE).exists() and SYNTHETIC_SUFFIX not in d.name
         )
     rows = write_comparison(
@@ -546,7 +550,7 @@ def cmd_compare(
 
 
 def cmd_report(template: str, out: str) -> int:
-    from .report import ReportError, render_report
+    from .reporting.report import ReportError, render_report
 
     try:
         path = render_report(project_root(), template, out)
@@ -561,9 +565,9 @@ def cmd_diagnose(
 ) -> int:
     """Phase 7: profile the frauds ``run`` misses on the test split, compare the missed set with
     other runs on the same split and write ``diagnostics.json`` + ``figures/missed_frauds.png``."""
-    from .diagnose import FIGURE_FILE, diagnose, save_diagnostics
-    from .plots import missed_frauds
-    from .train import CONFIG_FILE
+    from .evaluation.diagnose import FIGURE_FILE, diagnose, save_diagnostics
+    from .models.train import CONFIG_FILE
+    from .reporting.plots import missed_frauds
 
     cfg = load_config(run / CONFIG_FILE)
     summary, arrays = diagnose(
@@ -632,10 +636,11 @@ def cmd_supervised(
     seed: int | None = None,
 ) -> int:
     """Phase 9: out-of-fold evaluation of supervised / weakly-supervised methods on the pooled
-    split; one run directory per method (``runs/sup_<method>``) with ``few_label.json``."""
-    from .data import load_splits
-    from .supervised import needs_ae, run_supervised
-    from .train import CONFIG_FILE, load_model
+    split; one run directory per method (``runs/supervised/sup_<method>``), each with
+    ``few_label.json``."""
+    from .dataset.data import load_splits
+    from .models.supervised import needs_ae, run_supervised
+    from .models.train import CONFIG_FILE, load_model
 
     cfg = _with_data_seed(cfg, data_seed)
     if seed is not None:
@@ -670,7 +675,7 @@ def cmd_supervised(
         + (SYNTHETIC_SUFFIX if synthetic else "")
     )
     results = run_supervised(
-        cfg, splits, project_root() / "runs", methods_t, budgets_t, ae, full_suffix
+        cfg, splits, project_root() / "runs" / "supervised", methods_t, budgets_t, ae, full_suffix
     )
     for name, m in results.items():
         at = m["at_threshold"]
@@ -696,8 +701,8 @@ def cmd_robustness(
     synthetic: bool = False,
 ) -> int:
     """Phase 10: rolling threshold on the temporal split, variance of the winners, evasion."""
-    from .plots import evasion, rolling_fpr
-    from .robustness import run_robustness, write_robustness
+    from .evaluation.robustness import run_robustness, write_robustness
+    from .reporting.plots import evasion, rolling_fpr
 
     root = project_root()
     tcfg = load_config(temporal_config)
@@ -747,9 +752,9 @@ def cmd_robustness(
 
 
 def cmd_few_label(runs: list[str], out: str, figure: str | None, reference: str | None) -> int:
-    from .evaluate import load_metrics
-    from .plots import few_label_curve
-    from .supervised import few_label_markdown
+    from .evaluation.evaluate import load_metrics
+    from .models.supervised import few_label_markdown
+    from .reporting.plots import few_label_curve
 
     ref = None
     if reference:

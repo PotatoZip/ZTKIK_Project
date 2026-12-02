@@ -6,11 +6,11 @@ import shutil
 import numpy as np
 import pytest
 
-from fraud_ae import supervised as sp
 from fraud_ae.cli import main
 from fraud_ae.config import Config, ConfigError, DataConfig, SupervisedConfig, TrainConfig
-from fraud_ae.data import prepare
-from fraud_ae.synthetic import make_synthetic_frame
+from fraud_ae.dataset.data import prepare
+from fraud_ae.dataset.synthetic import make_synthetic_frame
+from fraud_ae.models import supervised as sp
 
 CFG = Config(
     supervised=SupervisedConfig(n_folds=4, hgb_max_iter=30, mlp_epochs=15, finetune_epochs=2),
@@ -21,7 +21,7 @@ CFG = Config(
 @pytest.fixture(scope="module")
 def pooled(tmp_path_factory):
     """Pooled synthetic split (all 40 frauds in test) and a tiny legit-only AE trained on it."""
-    from fraud_ae.train import train
+    from fraud_ae.models.train import train
 
     root = tmp_path_factory.mktemp("pooled")
     raw = root / "data" / "raw" / "creditcard.csv"
@@ -91,7 +91,7 @@ def test_hybrid_features_and_classifier_methods(pooled):
 
 
 def test_finetuned_autoencoders(pooled):
-    from fraud_ae import semi
+    from fraud_ae.models import semi
 
     splits, ae = pooled
     Xl, Xf = splits.X_train[:600], splits.X_test[splits.y_test == 1][:16]
@@ -153,13 +153,15 @@ def test_run_supervised_writes_contract_and_few_label(pooled, tmp_path):
     assert [b["budget"] for b in fl["budgets"]] == [5, "all"]  # 30 and 99 ≥ available → skipped
     assert fl["budgets"][0]["labels_per_fold"] == [5] * 4
     m = out["sup_neg_ae"]
-    assert m["threshold_strategy"] == "quantile_oof" and m["protocol"]["ae_run"] == "runs/ae_pooled"
+    assert (
+        m["threshold_strategy"] == "quantile_oof" and m["protocol"]["ae_run"] == "runs/ae/ae_pooled"
+    )
     assert m["few_label"][-1]["recall"] == m["at_threshold"]["recall"]
     th = json.loads((run / "threshold.json").read_text())
     assert th["value"] == 1.0 and len(th["segments"]["per_fold"]) == 4
     md, rows = sp.few_label_markdown([run, tmp_path / "runs" / "sup_hgb_under"])
     assert "| 5 labels | all labels |" in md and len(rows) == 2
-    from fraud_ae.plots import few_label_curve
+    from fraud_ae.reporting.plots import few_label_curve
 
     ref = {"run": "ae", "recall": 0.8, "recall_ci_wilson": [0.7, 0.9], "fpr": 0.009}
     assert few_label_curve(rows, tmp_path / "fl.png", ref).exists()
@@ -182,35 +184,50 @@ def test_supervised_config_validation(tmp_path):
 
 
 def test_supervised_cli_end_to_end(tmp_path, monkeypatch, project_root, capsys):
-    (tmp_path / "configs").mkdir()
     for name in ("v2_pooled.toml", "v2_supervised.toml"):
-        shutil.copy(project_root / "configs" / name, tmp_path / "configs" / name)
+        src = next((project_root / "configs").rglob(name))
+        dst = tmp_path / "configs" / src.relative_to(project_root / "configs")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(src, dst)
     monkeypatch.chdir(tmp_path)
-    assert main(["prepare", "--config", "configs/v2_pooled.toml", "--synthetic"]) == 0
+    assert main(["prepare", "--config", "configs/v2/v2_pooled.toml", "--synthetic"]) == 0
     # hybrid / fine-tuned methods need the legit-only AE on the same split
-    assert main(["semi", "--config", "configs/v2_supervised.toml", "--synthetic", "--budgets"]) == 1
+    assert (
+        main(["semi", "--config", "configs/v2/v2_supervised.toml", "--synthetic", "--budgets"]) == 1
+    )
     assert "config.toml" in capsys.readouterr().err
     assert (
         main(
-            ["all", "--config", "configs/v2_pooled.toml", "--run", "runs/ae_pooled", "--synthetic"]
+            [
+                "all",
+                "--config",
+                "configs/v2/v2_pooled.toml",
+                "--run",
+                "runs/ae/ae_pooled",
+                "--synthetic",
+            ]
         )
         == 0
     )
     # … and that AE must come from the very same split (a data-seed split is rejected)
     assert (
-        main(["prepare", "--config", "configs/v2_pooled.toml", "--synthetic", "--data-seed", "1"])
+        main(
+            ["prepare", "--config", "configs/v2/v2_pooled.toml", "--synthetic", "--data-seed", "1"]
+        )
         == 0
     )
-    rc = main(["semi", "--config", "configs/v2_supervised.toml", "--synthetic", "--data-seed", "1"])
-    assert rc == 1 and "was trained on data/processed_pooled, not on" in capsys.readouterr().err
+    rc = main(
+        ["semi", "--config", "configs/v2/v2_supervised.toml", "--synthetic", "--data-seed", "1"]
+    )
+    assert rc == 1 and "was trained on data/processed/pooled, not on" in capsys.readouterr().err
     # `semi` only accepts the fine-tuned AE methods
     with pytest.raises(SystemExit):
-        main(["semi", "--config", "configs/v2_supervised.toml", "--methods", "logreg"])
+        main(["semi", "--config", "configs/v2/v2_supervised.toml", "--methods", "logreg"])
     rc = main(
         [
             "supervised",
             "--config",
-            "configs/v2_supervised.toml",
+            "configs/v2/v2_supervised.toml",
             "--synthetic",
             "--methods",
             "logreg",
@@ -222,21 +239,21 @@ def test_supervised_cli_end_to_end(tmp_path, monkeypatch, project_root, capsys):
     assert rc == 0
     out = capsys.readouterr().out
     assert "sup_logreg_synthetic: out-of-fold recall" in out and "4→" in out and "all→" in out
-    runs = tmp_path / "runs"
+    runs = tmp_path / "runs" / "supervised"
     for name in ("sup_logreg_synthetic", "sup_hybrid_logreg_synthetic"):
         assert (runs / name / "few_label.json").exists() and (runs / name / "folds.json").exists()
     rc = main(
         [
             "few-label",
             "--runs",
-            "runs/sup_logreg_synthetic",
-            "runs/sup_hybrid_logreg_synthetic",
+            "runs/supervised/sup_logreg_synthetic",
+            "runs/supervised/sup_hybrid_logreg_synthetic",
             "--out",
             "results/fl.md",
             "--figure",
             "figs/fl.png",
             "--reference",
-            "runs/ae_pooled",
+            "runs/ae/ae_pooled",
         ]
     )
     assert rc == 0
@@ -248,8 +265,8 @@ def test_supervised_cli_end_to_end(tmp_path, monkeypatch, project_root, capsys):
         [
             "compare",
             "--runs",
-            "runs/sup_logreg_synthetic",
-            "runs/ae_pooled",
+            "runs/supervised/sup_logreg_synthetic",
+            "runs/ae/ae_pooled",
             "--out",
             "results/c.md",
         ]

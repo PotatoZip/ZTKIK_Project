@@ -1,55 +1,55 @@
 <!-- TEMPLATE: every number inside a double-brace placeholder is read from a JSON artifact by `fraud-ae report`.
-     Edit this file, not report.md. See src/fraud_ae/report.py for the placeholder syntax. -->
+     Edit this file, not report.md. See src/fraud_ae/reporting/report.py for the placeholder syntax. -->
 # Fraud Detection in Bank Transactions with a Deep Autoencoder
 
 **ZTKIK – Project 12.** Deep autoencoder trained on legitimate credit-card transactions only;
 fraud is flagged by a high reconstruction error. Code, configs and every artifact behind this
-report: repository root (`README.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `report/CHANGELOG.md`).
+report: repository root (`README.md`, `docs/en/ARCHITECTURE.md`, `docs/en/ROADMAP.md`, `report/CHANGELOG.md`).
 Version 2 of the report: Sections 6.8–6.11, the discussion and the conclusions cover Roadmap v2
 (pooled-fraud protocol, the legit-only ceiling, labels inside the model, robustness); Sections
 1–6.7 are the v1 study and are unchanged.
 
 ## Abstract
 
-We train a 31-20-10-5-10-20-31 autoencoder (AE) in PyTorch on {{ ${runs/ae_base/train_summary.json:n_train} | int }}
+We train a 31-20-10-5-10-20-31 autoencoder (AE) in PyTorch on {{ ${runs/ae/ae_base/train_summary.json:n_train} | int }}
 legitimate transactions of the Kaggle *Credit Card Fraud Detection* dataset and flag a
 transaction as fraudulent when its reconstruction error exceeds a threshold chosen on
 legitimate validation data only. The project criterion is **recall ≥ 85 % at a false-positive
 rate (FPR) < 1 %** on a held-out test set. On the pre-registered v1 split
-({{ ${runs/ae_base:n_fraud} }} test frauds) the AE reaches **{{ ${runs/ae_base:at_threshold.recall} | pct1 }}**
-recall at an FPR of {{ ${runs/ae_base:at_threshold.fpr} | pct3 }}; measured on all
-{{ ${runs/ae_pooled:n_fraud} }} frauds under the pooled protocol (the threshold never reads a
+({{ ${runs/ae/ae_base:n_fraud} }} test frauds) the AE reaches **{{ ${runs/ae/ae_base:at_threshold.recall} | pct1 }}**
+recall at an FPR of {{ ${runs/ae/ae_base:at_threshold.fpr} | pct3 }}; measured on all
+{{ ${runs/ae/ae_pooled:n_fraud} }} frauds under the pooled protocol (the threshold never reads a
 fraud label, so every fraud can be a test fraud) the same model reaches
-**{{ ${runs/ae_pooled:at_threshold.recall} | pct1 }}** (Wilson 95 % interval
-{{ ${runs/ae_pooled:at_threshold.recall_ci_wilson.0} | pct1 }} – {{ ${runs/ae_pooled:at_threshold.recall_ci_wilson.1} | pct1 }})
-at an FPR of {{ ${runs/ae_pooled:at_threshold.fpr} | pct3 }}, and
-{{ mean(${runs/ae_pooled_dseed0:at_threshold.recall}, ${runs/ae_pooled_dseed1:at_threshold.recall}, ${runs/ae_pooled_dseed2:at_threshold.recall}, ${runs/ae_pooled_dseed3:at_threshold.recall}, ${runs/ae_pooled_dseed4:at_threshold.recall}) | pct1 }} ±
-{{ std(${runs/ae_pooled_dseed0:at_threshold.recall}, ${runs/ae_pooled_dseed1:at_threshold.recall}, ${runs/ae_pooled_dseed2:at_threshold.recall}, ${runs/ae_pooled_dseed3:at_threshold.recall}, ${runs/ae_pooled_dseed4:at_threshold.recall}) | pp1 }}
+**{{ ${runs/ae/ae_pooled:at_threshold.recall} | pct1 }}** (Wilson 95 % interval
+{{ ${runs/ae/ae_pooled:at_threshold.recall_ci_wilson.0} | pct1 }} – {{ ${runs/ae/ae_pooled:at_threshold.recall_ci_wilson.1} | pct1 }})
+at an FPR of {{ ${runs/ae/ae_pooled:at_threshold.fpr} | pct3 }}, and
+{{ mean(${runs/ae/ae_pooled_dseed0:at_threshold.recall}, ${runs/ae/ae_pooled_dseed1:at_threshold.recall}, ${runs/ae/ae_pooled_dseed2:at_threshold.recall}, ${runs/ae/ae_pooled_dseed3:at_threshold.recall}, ${runs/ae/ae_pooled_dseed4:at_threshold.recall}) | pct1 }} ±
+{{ std(${runs/ae/ae_pooled_dseed0:at_threshold.recall}, ${runs/ae/ae_pooled_dseed1:at_threshold.recall}, ${runs/ae/ae_pooled_dseed2:at_threshold.recall}, ${runs/ae/ae_pooled_dseed3:at_threshold.recall}, ${runs/ae/ae_pooled_dseed4:at_threshold.recall}) | pp1 }}
 over five re-drawn legitimate splits. The FPR half of the criterion holds, the recall half does
 not, and the shortfall is systematic: eleven v1 variants, a variational AE scored by
 reconstruction probability, latent-density scores, hour-segmented thresholds and a third more
 training data all stay at about 80–82 %. The diagnosis explains why: the
-{{ ${runs/ae_pooled/diagnostics.json:n_missed} }} missed frauds reconstruct like legitimate
-rows (median score at the {{ ${runs/ae_pooled/diagnostics.json:groups.missed.legit_percentile_median} * 100 | f1 }}th
+{{ ${runs/ae/ae_pooled/diagnostics.json:n_missed} }} missed frauds reconstruct like legitimate
+rows (median score at the {{ ${runs/ae/ae_pooled/diagnostics.json:groups.missed.legit_percentile_median} * 100 | f1 }}th
 percentile of legitimate scores), and no unsupervised ensemble reaches 85 % either. The AE
-still beats PCA reconstruction ({{ ${runs/baseline_pca_k15_pooled:at_threshold.recall} | pct1 }})
-and an Isolation Forest ({{ ${runs/baseline_iforest_pooled:at_threshold.recall} | pct1 }}) at
+still beats PCA reconstruction ({{ ${runs/baselines/baseline_pca_k15_pooled:at_threshold.recall} | pct1 }})
+and an Isolation Forest ({{ ${runs/baselines/baseline_iforest_pooled:at_threshold.recall} | pct1 }}) at
 the same FPR. Labels change the picture. Evaluated out-of-fold over all 473 frauds with
 legit-only thresholds, a class-weighted gradient-boosting classifier reaches
-**{{ ${runs/sup_hgb:at_threshold.recall} | pct1 }}** ({{ ${runs/sup_hgb:at_threshold.recall_ci_wilson.0} | pct1 }} – {{ ${runs/sup_hgb:at_threshold.recall_ci_wilson.1} | pct1 }})
-at an FPR of {{ ${runs/sup_hgb:at_threshold.fpr} | pct3 }}, and the same autoencoder
+**{{ ${runs/supervised/sup_hgb:at_threshold.recall} | pct1 }}** ({{ ${runs/supervised/sup_hgb:at_threshold.recall_ci_wilson.0} | pct1 }} – {{ ${runs/supervised/sup_hgb:at_threshold.recall_ci_wilson.1} | pct1 }})
+at an FPR of {{ ${runs/supervised/sup_hgb:at_threshold.fpr} | pct3 }}, and the same autoencoder
 fine-tuned with a margin loss on the labelled frauds
-**{{ ${runs/sup_neg_ae:at_threshold.recall} | pct1 }}**; about 50 labelled frauds per fold
+**{{ ${runs/supervised/sup_neg_ae:at_threshold.recall} | pct1 }}**; about 50 labelled frauds per fold
 suffice for a tree model, and the AE as an extra feature adds nothing measurable. Robustness
 checks on the temporal split show that a fixed threshold drifts within two days (the classifier
-would run at {{ ${results/v2_robustness.json:rolling.models.hgb.summary.fixed.fpr_mean} | pct2 }} FPR) and that
+would run at {{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.fixed.fpr_mean} | pct2 }} FPR) and that
 re-estimating the legitimate quantile on a rolling window restores it
-({{ ${results/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.fpr_mean} | pct2 }}); both labelled
-winners keep {{ ${results/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.pooled_recall} | pct1 }}
-recall on the {{ ${results/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.n_fraud} }} later frauds and
+({{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.fpr_mean} | pct2 }}); both labelled
+winners keep {{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.pooled_recall} | pct1 }}
+recall on the {{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.n_fraud} }} later frauds and
 stay above 85 % across model seeds and legitimate splits. A white-box attacker needs a median
-L2 budget of {{ ${results/v2_robustness.json:evasion.median_minimal_budget} | f0 }} standardised units (median
-fraud norm {{ ${results/v2_robustness.json:evasion.fraud_l2_norm_median} | f1 }}) to push a detected fraud below
+L2 budget of {{ ${results/v2/v2_robustness.json:evasion.median_minimal_budget} | f0 }} standardised units (median
+fraud norm {{ ${results/v2/v2_robustness.json:evasion.fraud_l2_norm_median} | f1 }}) to push a detected fraud below
 the AE threshold.
 
 ## 1. Problem, threat model and success criterion
@@ -68,40 +68,40 @@ legitimate customer, analyst time). The criterion from the project abstract fixe
 **detect at least 85 % of frauds while raising false alarms on fewer than 1 % of legitimate
 transactions.**
 
-**What the criterion implies on this data.** With {{ ${runs/ae_base:n_legit} | int }}
-legitimate and {{ ${runs/ae_base:n_fraud} }} fraudulent test transactions, FPR < 1 % allows at
-most {{ ${runs/ae_base:criterion.fp_allowed} }} false alarms and recall ≥ 85 % requires at least
-{{ ${runs/ae_base:criterion.tp_required} }} detected frauds. Even a detector that meets both
+**What the criterion implies on this data.** With {{ ${runs/ae/ae_base:n_legit} | int }}
+legitimate and {{ ${runs/ae/ae_base:n_fraud} }} fraudulent test transactions, FPR < 1 % allows at
+most {{ ${runs/ae/ae_base:criterion.fp_allowed} }} false alarms and recall ≥ 85 % requires at least
+{{ ${runs/ae/ae_base:criterion.tp_required} }} detected frauds. Even a detector that meets both
 would have a precision of only about
-{{ ${runs/ae_base:criterion.tp_required} / (${runs/ae_base:criterion.tp_required} + ${runs/ae_base:criterion.fp_allowed}) | pct0 }}
+{{ ${runs/ae/ae_base:criterion.tp_required} / (${runs/ae/ae_base:criterion.tp_required} + ${runs/ae/ae_base:criterion.fp_allowed}) | pct0 }}
 – roughly three alarms out of four would be legitimate transactions. This is the normal
-operating regime of an alerting system on a {{ ${data/processed/data_report.json:class_balance.fraud_rate} | pct3 }}
+operating regime of an alerting system on a {{ ${data/processed/base/data_report.json:class_balance.fraud_rate} | pct3 }}
 base rate and must be stated alongside the recall figure.
 
 ## 2. Data and preprocessing
 
 **Dataset.** Kaggle *Credit Card Fraud Detection* (ULB Machine Learning Group): two days of
-European card transactions, {{ ${data/processed/data_report.json:rows.raw} | int }} rows with 28
+European card transactions, {{ ${data/processed/base/data_report.json:rows.raw} | int }} rows with 28
 PCA-transformed features `V1..V28`, the raw `Amount`, the elapsed `Time` in seconds and the
 label `Class`. The CSV is verified against a pinned SHA-256 before use.
 
-**Duplicates.** {{ ${data/processed/data_report.json:rows.duplicates_dropped} | int }} rows are
+**Duplicates.** {{ ${data/processed/base/data_report.json:rows.duplicates_dropped} | int }} rows are
 exact duplicates of another row; they are removed *before* splitting, otherwise identical
-rows could appear in both training and test data. {{ ${data/processed/data_report.json:rows.after_dedupe} | int }}
-rows remain, {{ ${data/processed/data_report.json:class_balance.fraud} }} of them frauds
-({{ ${data/processed/data_report.json:class_balance.fraud_rate} | pct3 }}).
+rows could appear in both training and test data. {{ ${data/processed/base/data_report.json:rows.after_dedupe} | int }}
+rows remain, {{ ${data/processed/base/data_report.json:class_balance.fraud} }} of them frauds
+({{ ${data/processed/base/data_report.json:class_balance.fraud_rate} | pct3 }}).
 
 **Features (31 model inputs).** `V1..V28` unchanged; `Amount` → `log1p(Amount)` (heavy right
-tail: median {{ ${data/processed/data_report.json:amount.all.median} | f2 }}, maximum
-{{ ${data/processed/data_report.json:amount.all.max} | int }}); `Time` → hour of day →
+tail: median {{ ${data/processed/base/data_report.json:amount.all.median} | f2 }}, maximum
+{{ ${data/processed/base/data_report.json:amount.all.max} | int }}); `Time` → hour of day →
 `sin`/`cos` pair. The raw `Time` is a clock over a two-day window and would act as a row
 identifier; the hour of day is a genuine signal: the fraud *rate* at 02:00 is
-{{ ${data/processed/data_report.json:by_hour.fraud_rate.2} | pct2 }} and at 04:00
-{{ ${data/processed/data_report.json:by_hour.fraud_rate.4} | pct2 }}, against
-{{ ${data/processed/data_report.json:class_balance.fraud_rate} | pct3 }} overall, while traffic is
+{{ ${data/processed/base/data_report.json:by_hour.fraud_rate.2} | pct2 }} and at 04:00
+{{ ${data/processed/base/data_report.json:by_hour.fraud_rate.4} | pct2 }}, against
+{{ ${data/processed/base/data_report.json:class_balance.fraud_rate} | pct3 }} overall, while traffic is
 lowest at night (Figure 1). Fraud amounts are smaller in median
-({{ ${data/processed/data_report.json:amount.fraud.median} | f2 }} vs
-{{ ${data/processed/data_report.json:amount.legit.median} | f2 }}) but heavier-tailed.
+({{ ${data/processed/base/data_report.json:amount.fraud.median} | f2 }} vs
+{{ ${data/processed/base/data_report.json:amount.legit.median} | f2 }}) but heavier-tailed.
 
 **Split protocol (seed 42).** Legitimate rows are shuffled and divided 60 / 20 / 20 % into
 train / validation / test; frauds are divided 50 / 50 between validation and test and **never
@@ -109,9 +109,9 @@ enter training**. The `StandardScaler` is fitted on the training rows only.
 
 | Split | Legitimate | Fraud | Total |
 |---|---:|---:|---:|
-| train | {{ ${data/processed/data_report.json:splits.train.legit} | int }} | {{ ${data/processed/data_report.json:splits.train.fraud} }} | {{ ${data/processed/data_report.json:splits.train.total} | int }} |
-| validation | {{ ${data/processed/data_report.json:splits.val.legit} | int }} | {{ ${data/processed/data_report.json:splits.val.fraud} }} | {{ ${data/processed/data_report.json:splits.val.total} | int }} |
-| test | {{ ${data/processed/data_report.json:splits.test.legit} | int }} | {{ ${data/processed/data_report.json:splits.test.fraud} }} | {{ ${data/processed/data_report.json:splits.test.total} | int }} |
+| train | {{ ${data/processed/base/data_report.json:splits.train.legit} | int }} | {{ ${data/processed/base/data_report.json:splits.train.fraud} }} | {{ ${data/processed/base/data_report.json:splits.train.total} | int }} |
+| validation | {{ ${data/processed/base/data_report.json:splits.val.legit} | int }} | {{ ${data/processed/base/data_report.json:splits.val.fraud} }} | {{ ${data/processed/base/data_report.json:splits.val.total} | int }} |
+| test | {{ ${data/processed/base/data_report.json:splits.test.legit} | int }} | {{ ${data/processed/base/data_report.json:splits.test.fraud} }} | {{ ${data/processed/base/data_report.json:splits.test.total} | int }} |
 
 **Leakage controls** (all unit-tested): no fraud in training; the three index sets are disjoint
 and cover the de-duplicated frame; the split is reproducible from the seed; scaler statistics
@@ -126,25 +126,25 @@ when traffic is lowest.*
 ## 3. Model and training
 
 **Architecture.** Symmetric multilayer-perceptron autoencoder 31 → 20 → 10 → **5** → 10 → 20 →
-31 with ELU activations and a linear output layer ({{ ${runs/ae_base/train_summary.json:n_parameters} | int }}
+31 with ELU activations and a linear output layer ({{ ${runs/ae/ae_base/train_summary.json:n_parameters} | int }}
 parameters). BatchNorm is off by default because inference-time batch statistics distort
 per-sample anomaly scores (tested as an ablation in Section 6.3).
 
-**Training.** Mean-squared-error loss on the {{ ${runs/ae_base/train_summary.json:n_train} | int }}
+**Training.** Mean-squared-error loss on the {{ ${runs/ae/ae_base/train_summary.json:n_train} | int }}
 legitimate training rows; Adam (learning rate 10⁻³, weight decay 10⁻⁵), batch size 512, up to
 100 epochs with early stopping (patience 10) and a plateau learning-rate scheduler. Model
-selection uses the MSE on the {{ ${runs/ae_base/train_summary.json:n_val_legit} | int }}
+selection uses the MSE on the {{ ${runs/ae/ae_base/train_summary.json:n_val_legit} | int }}
 *legitimate* validation rows, so no fraud label influences training. Everything is
 deterministic for a given seed (seeded manual mini-batching, deterministic PyTorch kernels):
 two runs with the same seed give identical losses and a byte-identical checkpoint.
 
-**Result.** Validation MSE falls to {{ ${runs/ae_base/train_summary.json:best_val_legit_mse} | f3 }}
-(best epoch {{ ${runs/ae_base/train_summary.json:best_epoch} }} of
-{{ ${runs/ae_base/train_summary.json:epochs_run} }}; training MSE
-{{ ${runs/ae_base/train_summary.json:final_train_mse} | f3 }}) in
-{{ ${runs/ae_base/train_summary.json:wall_seconds} | f0 }} s on a CPU (Figure 2). The epoch cap
+**Result.** Validation MSE falls to {{ ${runs/ae/ae_base/train_summary.json:best_val_legit_mse} | f3 }}
+(best epoch {{ ${runs/ae/ae_base/train_summary.json:best_epoch} }} of
+{{ ${runs/ae/ae_base/train_summary.json:epochs_run} }}; training MSE
+{{ ${runs/ae/ae_base/train_summary.json:final_train_mse} | f3 }}) in
+{{ ${runs/ae/ae_base/train_summary.json:wall_seconds} | f0 }} s on a CPU (Figure 2). The epoch cap
 binds before early stopping; a 200-epoch run (Section 6.3) lowers the MSE to
-{{ ${runs/ae_epochs_200/train_summary.json:best_val_legit_mse} | f3 }} without changing the
+{{ ${runs/ae/ae_epochs_200/train_summary.json:best_val_legit_mse} | f3 }} without changing the
 detection result.
 
 ![Figure 2 – training curves](figures/training_curves_ae_base.png)
@@ -162,10 +162,10 @@ covariance). Higher is more anomalous for all three.
 **Threshold.** The alarm rule is `score > τ`. τ is the (1 − 0.009) quantile of the scores of
 the *legitimate validation rows*: by construction about 0.9 % of legitimate traffic alarms,
 leaving a margin below the 1 % limit for sampling noise, and no fraud label is consulted. On
-the validation split this gives τ = {{ ${runs/ae_base/threshold.json:value} | f3 }}, FPR
-{{ ${runs/ae_base/threshold.json:val_fpr} | pct3 }} and – read only for information, not for
-tuning – a validation recall of {{ ${runs/ae_base/threshold.json:val_recall} | pct1 }} on
-{{ ${runs/ae_base/threshold.json:n_val_fraud} }} validation frauds (Figure 3). Two
+the validation split this gives τ = {{ ${runs/ae/ae_base/threshold.json:value} | f3 }}, FPR
+{{ ${runs/ae/ae_base/threshold.json:val_fpr} | pct3 }} and – read only for information, not for
+tuning – a validation recall of {{ ${runs/ae/ae_base/threshold.json:val_recall} | pct1 }} on
+{{ ${runs/ae/ae_base/threshold.json:n_val_fraud} }} validation frauds (Figure 3). Two
 semi-supervised alternatives (Youden's J, maximum F1) use validation fraud labels and were
 evaluated for comparison only; Youden's J lands at 2–2.5 % FPR and therefore cannot satisfy
 the criterion.
@@ -195,34 +195,34 @@ validation-chosen threshold:
 
 ## 6. Results
 
-### 6.1 Primary result: the criterion is {{ ${runs/ae_base:meets_target} | verdict }}
+### 6.1 Primary result: the criterion is {{ ${runs/ae/ae_base:meets_target} | verdict }}
 
-| Test set: {{ ${runs/ae_base:n_legit} | int }} legitimate / {{ ${runs/ae_base:n_fraud} }} fraudulent | Value |
+| Test set: {{ ${runs/ae/ae_base:n_legit} | int }} legitimate / {{ ${runs/ae/ae_base:n_fraud} }} fraudulent | Value |
 |---|---:|
-| True positives / false positives / true negatives / false negatives | {{ ${runs/ae_base:at_threshold.tp} }} / {{ ${runs/ae_base:at_threshold.fp} }} / {{ ${runs/ae_base:at_threshold.tn} | int }} / {{ ${runs/ae_base:at_threshold.fn} }} |
-| **Recall** (Wilson 95 %) | **{{ ${runs/ae_base:at_threshold.recall} | pct1 }}** [{{ ${runs/ae_base:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_base:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| Recall, bootstrap 95 % | [{{ ${runs/ae_base:bootstrap.recall_at_threshold.ci_lo} | pct1 }}, {{ ${runs/ae_base:bootstrap.recall_at_threshold.ci_hi} | pct1 }}] |
-| **FPR** (Wilson 95 %) | **{{ ${runs/ae_base:at_threshold.fpr} | pct3 }}** [{{ ${runs/ae_base:at_threshold.fpr_ci_wilson.0} | pct3 }}, {{ ${runs/ae_base:at_threshold.fpr_ci_wilson.1} | pct3 }}] |
-| Precision / F1 | {{ ${runs/ae_base:at_threshold.precision} | pct1 }} / {{ ${runs/ae_base:at_threshold.f1} | f3 }} |
-| ROC-AUC / PR-AUC | {{ ${runs/ae_base:roc_auc} | f3 }} / {{ ${runs/ae_base:pr_auc} | f3 }} |
-| Recall at oracle FPR 0.1 % / 0.5 % / 1 % / 2 % | {{ ${runs/ae_base:recall_at_fpr.0.recall} | pct1 }} / {{ ${runs/ae_base:recall_at_fpr.1.recall} | pct1 }} / {{ ${runs/ae_base:recall_at_fpr.2.recall} | pct1 }} / {{ ${runs/ae_base:recall_at_fpr.3.recall} | pct1 }} |
-| Criterion (TP ≥ {{ ${runs/ae_base:criterion.tp_required} }}, FP ≤ {{ ${runs/ae_base:criterion.fp_allowed} }}) | **{{ ${runs/ae_base:meets_target} | verdict }}** (FPR part: {{ ${runs/ae_base:criterion.meets_fpr} | verdict }}; recall part: {{ ${runs/ae_base:criterion.meets_recall} | verdict }}) |
+| True positives / false positives / true negatives / false negatives | {{ ${runs/ae/ae_base:at_threshold.tp} }} / {{ ${runs/ae/ae_base:at_threshold.fp} }} / {{ ${runs/ae/ae_base:at_threshold.tn} | int }} / {{ ${runs/ae/ae_base:at_threshold.fn} }} |
+| **Recall** (Wilson 95 %) | **{{ ${runs/ae/ae_base:at_threshold.recall} | pct1 }}** [{{ ${runs/ae/ae_base:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_base:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| Recall, bootstrap 95 % | [{{ ${runs/ae/ae_base:bootstrap.recall_at_threshold.ci_lo} | pct1 }}, {{ ${runs/ae/ae_base:bootstrap.recall_at_threshold.ci_hi} | pct1 }}] |
+| **FPR** (Wilson 95 %) | **{{ ${runs/ae/ae_base:at_threshold.fpr} | pct3 }}** [{{ ${runs/ae/ae_base:at_threshold.fpr_ci_wilson.0} | pct3 }}, {{ ${runs/ae/ae_base:at_threshold.fpr_ci_wilson.1} | pct3 }}] |
+| Precision / F1 | {{ ${runs/ae/ae_base:at_threshold.precision} | pct1 }} / {{ ${runs/ae/ae_base:at_threshold.f1} | f3 }} |
+| ROC-AUC / PR-AUC | {{ ${runs/ae/ae_base:roc_auc} | f3 }} / {{ ${runs/ae/ae_base:pr_auc} | f3 }} |
+| Recall at oracle FPR 0.1 % / 0.5 % / 1 % / 2 % | {{ ${runs/ae/ae_base:recall_at_fpr.0.recall} | pct1 }} / {{ ${runs/ae/ae_base:recall_at_fpr.1.recall} | pct1 }} / {{ ${runs/ae/ae_base:recall_at_fpr.2.recall} | pct1 }} / {{ ${runs/ae/ae_base:recall_at_fpr.3.recall} | pct1 }} |
+| Criterion (TP ≥ {{ ${runs/ae/ae_base:criterion.tp_required} }}, FP ≤ {{ ${runs/ae/ae_base:criterion.fp_allowed} }}) | **{{ ${runs/ae/ae_base:meets_target} | verdict }}** (FPR part: {{ ${runs/ae/ae_base:criterion.meets_fpr} | verdict }}; recall part: {{ ${runs/ae/ae_base:criterion.meets_recall} | verdict }}) |
 
-The threshold transferred as designed – the test FPR of {{ ${runs/ae_base:at_threshold.fpr} | pct3 }}
-is below 1 % – but the detector finds {{ ${runs/ae_base:at_threshold.tp} }} of the
-{{ ${runs/ae_base:n_fraud} }} test frauds where {{ ${runs/ae_base:criterion.tp_required} }} were
+The threshold transferred as designed – the test FPR of {{ ${runs/ae/ae_base:at_threshold.fpr} | pct3 }}
+is below 1 % – but the detector finds {{ ${runs/ae/ae_base:at_threshold.tp} }} of the
+{{ ${runs/ae/ae_base:n_fraud} }} test frauds where {{ ${runs/ae/ae_base:criterion.tp_required} }} were
 required. The upper end of the confidence interval
-({{ ${runs/ae_base:at_threshold.recall_ci_wilson.1} | pct1 }}) is below 85 %, so the miss is not
+({{ ${runs/ae/ae_base:at_threshold.recall_ci_wilson.1} | pct1 }}) is below 85 %, so the miss is not
 a sampling accident.
 
 ### 6.2 Ranking analysis: a fifth of the frauds look legitimate
 
-Recall at an oracle 1 % FPR is {{ ${runs/ae_base:recall_at_fpr.2.recall} | pct1 }} – the same as
+Recall at an oracle 1 % FPR is {{ ${runs/ae/ae_base:recall_at_fpr.2.recall} | pct1 }} – the same as
 at the transferred threshold – and the recall-vs-FPR curve (Figure 4) is almost flat between
-0.3 % and 2 % FPR ({{ ${runs/ae_base:recall_at_fpr.1.recall} | pct1 }} at 0.5 %,
-{{ ${runs/ae_base:recall_at_fpr.3.recall} | pct1 }} at 2 %); it crosses 85 % only near 7 % FPR.
+0.3 % and 2 % FPR ({{ ${runs/ae/ae_base:recall_at_fpr.1.recall} | pct1 }} at 0.5 %,
+{{ ${runs/ae/ae_base:recall_at_fpr.3.recall} | pct1 }} at 2 %); it crosses 85 % only near 7 % FPR.
 The limitation is therefore the *ranking*: about
-{{ 1 - ${runs/ae_base:recall_at_fpr.3.recall} | pct0 }} of the test frauds obtain
+{{ 1 - ${runs/ae/ae_base:recall_at_fpr.3.recall} | pct0 }} of the test frauds obtain
 reconstruction errors indistinguishable from legitimate traffic, and no threshold choice can
 recover them. The threshold sweep (Figure 5) shows the same plateau from the other side, and
 the test-score histogram (Figure 6) the bimodal fraud distribution behind it.
@@ -251,21 +251,21 @@ always the 0.9 % validation-legitimate quantile of the variant's own scores.
 
 | Variant | Val recall | Test FPR | Test recall [Wilson 95 %] |
 |---|---:|---:|---|
-| Base: `mse`, latent 5, 31 inputs, seed 42 | {{ ${runs/ae_base/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae_base:at_threshold.fpr} | pct3 }} | **{{ ${runs/ae_base:at_threshold.recall} | pct1 }}** [{{ ${runs/ae_base:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_base:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| Score `standardized` | {{ ${runs/ae_score_standardized/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae_score_standardized:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_score_standardized:at_threshold.recall} | pct1 }} [{{ ${runs/ae_score_standardized:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_score_standardized:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| Score `mahalanobis` | {{ ${runs/ae_score_mahalanobis/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae_score_mahalanobis:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_score_mahalanobis:at_threshold.recall} | pct1 }} [{{ ${runs/ae_score_mahalanobis:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_score_mahalanobis:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| Latent 3 | {{ ${runs/ae_latent_3/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae_latent_3:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_latent_3:at_threshold.recall} | pct1 }} [{{ ${runs/ae_latent_3:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_latent_3:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| Latent 8 | {{ ${runs/ae_latent_8/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae_latent_8:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_latent_8:at_threshold.recall} | pct1 }} [{{ ${runs/ae_latent_8:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_latent_8:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| No hour-of-day feature (29 inputs) | {{ ${runs/ae_no_time/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae_no_time:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_no_time:at_threshold.recall} | pct1 }} [{{ ${runs/ae_no_time:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_no_time:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| BatchNorm | {{ ${runs/ae_batchnorm/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae_batchnorm:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_batchnorm:at_threshold.recall} | pct1 }} [{{ ${runs/ae_batchnorm:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_batchnorm:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| 200 epochs | {{ ${runs/ae_epochs_200/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae_epochs_200:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_epochs_200:at_threshold.recall} | pct1 }} [{{ ${runs/ae_epochs_200:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_epochs_200:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| Base: `mse`, latent 5, 31 inputs, seed 42 | {{ ${runs/ae/ae_base/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae/ae_base:at_threshold.fpr} | pct3 }} | **{{ ${runs/ae/ae_base:at_threshold.recall} | pct1 }}** [{{ ${runs/ae/ae_base:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_base:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| Score `standardized` | {{ ${runs/ae/ae_score_standardized/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae/ae_score_standardized:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_score_standardized:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_score_standardized:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_score_standardized:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| Score `mahalanobis` | {{ ${runs/ae/ae_score_mahalanobis/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae/ae_score_mahalanobis:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_score_mahalanobis:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_score_mahalanobis:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_score_mahalanobis:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| Latent 3 | {{ ${runs/ae/ae_latent_3/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae/ae_latent_3:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_latent_3:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_latent_3:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_latent_3:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| Latent 8 | {{ ${runs/ae/ae_latent_8/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae/ae_latent_8:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_latent_8:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_latent_8:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_latent_8:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| No hour-of-day feature (29 inputs) | {{ ${runs/ae/ae_no_time/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae/ae_no_time:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_no_time:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_no_time:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_no_time:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| BatchNorm | {{ ${runs/ae/ae_batchnorm/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae/ae_batchnorm:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_batchnorm:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_batchnorm:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_batchnorm:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| 200 epochs | {{ ${runs/ae/ae_epochs_200/threshold.json:val_recall} | pct1 }} | {{ ${runs/ae/ae_epochs_200:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_epochs_200:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_epochs_200:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_epochs_200:at_threshold.recall_ci_wilson.1} | pct1 }}] |
 
 No variant meets the criterion. Selecting on validation – the only honest selection rule –
-would pick the Mahalanobis score ({{ ${runs/ae_score_mahalanobis/threshold.json:val_recall} | pct1 }}
-on validation), which yields {{ ${runs/ae_score_mahalanobis:at_threshold.recall} | pct1 }} on
+would pick the Mahalanobis score ({{ ${runs/ae/ae_score_mahalanobis/threshold.json:val_recall} | pct1 }}
+on validation), which yields {{ ${runs/ae/ae_score_mahalanobis:at_threshold.recall} | pct1 }} on
 test; the two best test numbers (latent 3, no time feature) are within one interval width of
 the base model and were not chosen by any validation signal. BatchNorm lowers recall and pushes
-the FPR to {{ ${runs/ae_batchnorm:at_threshold.fpr} | pct3 }}, failing both halves, which
+the FPR to {{ ${runs/ae/ae_batchnorm:at_threshold.fpr} | pct3 }}, failing both halves, which
 supports keeping it off. Longer training changes the reconstruction error but not the
 detection result.
 
@@ -275,13 +275,13 @@ The base configuration was trained with five seeds (0, 1, 2, 3, 42):
 
 | | Mean ± sample std | Min – max |
 |---|---:|---|
-| Validation recall | {{ mean(${runs/ae_base_seed0/threshold.json:val_recall}, ${runs/ae_base_seed1/threshold.json:val_recall}, ${runs/ae_base_seed2/threshold.json:val_recall}, ${runs/ae_base_seed3/threshold.json:val_recall}, ${runs/ae_base/threshold.json:val_recall}) | pct1 }} ± {{ std(${runs/ae_base_seed0/threshold.json:val_recall}, ${runs/ae_base_seed1/threshold.json:val_recall}, ${runs/ae_base_seed2/threshold.json:val_recall}, ${runs/ae_base_seed3/threshold.json:val_recall}, ${runs/ae_base/threshold.json:val_recall}) | pct1 }} | {{ min(${runs/ae_base_seed0/threshold.json:val_recall}, ${runs/ae_base_seed1/threshold.json:val_recall}, ${runs/ae_base_seed2/threshold.json:val_recall}, ${runs/ae_base_seed3/threshold.json:val_recall}, ${runs/ae_base/threshold.json:val_recall}) | pct1 }} – {{ max(${runs/ae_base_seed0/threshold.json:val_recall}, ${runs/ae_base_seed1/threshold.json:val_recall}, ${runs/ae_base_seed2/threshold.json:val_recall}, ${runs/ae_base_seed3/threshold.json:val_recall}, ${runs/ae_base/threshold.json:val_recall}) | pct1 }} |
-| Test recall | {{ mean(${runs/ae_base_seed0:at_threshold.recall}, ${runs/ae_base_seed1:at_threshold.recall}, ${runs/ae_base_seed2:at_threshold.recall}, ${runs/ae_base_seed3:at_threshold.recall}, ${runs/ae_base:at_threshold.recall}) | pct1 }} ± {{ std(${runs/ae_base_seed0:at_threshold.recall}, ${runs/ae_base_seed1:at_threshold.recall}, ${runs/ae_base_seed2:at_threshold.recall}, ${runs/ae_base_seed3:at_threshold.recall}, ${runs/ae_base:at_threshold.recall}) | pct1 }} | {{ min(${runs/ae_base_seed0:at_threshold.recall}, ${runs/ae_base_seed1:at_threshold.recall}, ${runs/ae_base_seed2:at_threshold.recall}, ${runs/ae_base_seed3:at_threshold.recall}, ${runs/ae_base:at_threshold.recall}) | pct1 }} – {{ max(${runs/ae_base_seed0:at_threshold.recall}, ${runs/ae_base_seed1:at_threshold.recall}, ${runs/ae_base_seed2:at_threshold.recall}, ${runs/ae_base_seed3:at_threshold.recall}, ${runs/ae_base:at_threshold.recall}) | pct1 }} |
-| Test FPR | {{ mean(${runs/ae_base_seed0:at_threshold.fpr}, ${runs/ae_base_seed1:at_threshold.fpr}, ${runs/ae_base_seed2:at_threshold.fpr}, ${runs/ae_base_seed3:at_threshold.fpr}, ${runs/ae_base:at_threshold.fpr}) | pct3 }} ± {{ std(${runs/ae_base_seed0:at_threshold.fpr}, ${runs/ae_base_seed1:at_threshold.fpr}, ${runs/ae_base_seed2:at_threshold.fpr}, ${runs/ae_base_seed3:at_threshold.fpr}, ${runs/ae_base:at_threshold.fpr}) | pct3 }} | {{ min(${runs/ae_base_seed0:at_threshold.fpr}, ${runs/ae_base_seed1:at_threshold.fpr}, ${runs/ae_base_seed2:at_threshold.fpr}, ${runs/ae_base_seed3:at_threshold.fpr}, ${runs/ae_base:at_threshold.fpr}) | pct3 }} – {{ max(${runs/ae_base_seed0:at_threshold.fpr}, ${runs/ae_base_seed1:at_threshold.fpr}, ${runs/ae_base_seed2:at_threshold.fpr}, ${runs/ae_base_seed3:at_threshold.fpr}, ${runs/ae_base:at_threshold.fpr}) | pct3 }} |
+| Validation recall | {{ mean(${runs/ae/ae_base_seed0/threshold.json:val_recall}, ${runs/ae/ae_base_seed1/threshold.json:val_recall}, ${runs/ae/ae_base_seed2/threshold.json:val_recall}, ${runs/ae/ae_base_seed3/threshold.json:val_recall}, ${runs/ae/ae_base/threshold.json:val_recall}) | pct1 }} ± {{ std(${runs/ae/ae_base_seed0/threshold.json:val_recall}, ${runs/ae/ae_base_seed1/threshold.json:val_recall}, ${runs/ae/ae_base_seed2/threshold.json:val_recall}, ${runs/ae/ae_base_seed3/threshold.json:val_recall}, ${runs/ae/ae_base/threshold.json:val_recall}) | pct1 }} | {{ min(${runs/ae/ae_base_seed0/threshold.json:val_recall}, ${runs/ae/ae_base_seed1/threshold.json:val_recall}, ${runs/ae/ae_base_seed2/threshold.json:val_recall}, ${runs/ae/ae_base_seed3/threshold.json:val_recall}, ${runs/ae/ae_base/threshold.json:val_recall}) | pct1 }} – {{ max(${runs/ae/ae_base_seed0/threshold.json:val_recall}, ${runs/ae/ae_base_seed1/threshold.json:val_recall}, ${runs/ae/ae_base_seed2/threshold.json:val_recall}, ${runs/ae/ae_base_seed3/threshold.json:val_recall}, ${runs/ae/ae_base/threshold.json:val_recall}) | pct1 }} |
+| Test recall | {{ mean(${runs/ae/ae_base_seed0:at_threshold.recall}, ${runs/ae/ae_base_seed1:at_threshold.recall}, ${runs/ae/ae_base_seed2:at_threshold.recall}, ${runs/ae/ae_base_seed3:at_threshold.recall}, ${runs/ae/ae_base:at_threshold.recall}) | pct1 }} ± {{ std(${runs/ae/ae_base_seed0:at_threshold.recall}, ${runs/ae/ae_base_seed1:at_threshold.recall}, ${runs/ae/ae_base_seed2:at_threshold.recall}, ${runs/ae/ae_base_seed3:at_threshold.recall}, ${runs/ae/ae_base:at_threshold.recall}) | pct1 }} | {{ min(${runs/ae/ae_base_seed0:at_threshold.recall}, ${runs/ae/ae_base_seed1:at_threshold.recall}, ${runs/ae/ae_base_seed2:at_threshold.recall}, ${runs/ae/ae_base_seed3:at_threshold.recall}, ${runs/ae/ae_base:at_threshold.recall}) | pct1 }} – {{ max(${runs/ae/ae_base_seed0:at_threshold.recall}, ${runs/ae/ae_base_seed1:at_threshold.recall}, ${runs/ae/ae_base_seed2:at_threshold.recall}, ${runs/ae/ae_base_seed3:at_threshold.recall}, ${runs/ae/ae_base:at_threshold.recall}) | pct1 }} |
+| Test FPR | {{ mean(${runs/ae/ae_base_seed0:at_threshold.fpr}, ${runs/ae/ae_base_seed1:at_threshold.fpr}, ${runs/ae/ae_base_seed2:at_threshold.fpr}, ${runs/ae/ae_base_seed3:at_threshold.fpr}, ${runs/ae/ae_base:at_threshold.fpr}) | pct3 }} ± {{ std(${runs/ae/ae_base_seed0:at_threshold.fpr}, ${runs/ae/ae_base_seed1:at_threshold.fpr}, ${runs/ae/ae_base_seed2:at_threshold.fpr}, ${runs/ae/ae_base_seed3:at_threshold.fpr}, ${runs/ae/ae_base:at_threshold.fpr}) | pct3 }} | {{ min(${runs/ae/ae_base_seed0:at_threshold.fpr}, ${runs/ae/ae_base_seed1:at_threshold.fpr}, ${runs/ae/ae_base_seed2:at_threshold.fpr}, ${runs/ae/ae_base_seed3:at_threshold.fpr}, ${runs/ae/ae_base:at_threshold.fpr}) | pct3 }} – {{ max(${runs/ae/ae_base_seed0:at_threshold.fpr}, ${runs/ae/ae_base_seed1:at_threshold.fpr}, ${runs/ae/ae_base_seed2:at_threshold.fpr}, ${runs/ae/ae_base_seed3:at_threshold.fpr}, ${runs/ae/ae_base:at_threshold.fpr}) | pct3 }} |
 
 Seed-to-seed variation is below one percentage point, whereas validation recall exceeds test
 recall by about
-{{ mean(${runs/ae_base_seed0/threshold.json:val_recall}, ${runs/ae_base_seed1/threshold.json:val_recall}, ${runs/ae_base_seed2/threshold.json:val_recall}, ${runs/ae_base_seed3/threshold.json:val_recall}, ${runs/ae_base/threshold.json:val_recall}) - mean(${runs/ae_base_seed0:at_threshold.recall}, ${runs/ae_base_seed1:at_threshold.recall}, ${runs/ae_base_seed2:at_threshold.recall}, ${runs/ae_base_seed3:at_threshold.recall}, ${runs/ae_base:at_threshold.recall}) | pp1 }}
+{{ mean(${runs/ae/ae_base_seed0/threshold.json:val_recall}, ${runs/ae/ae_base_seed1/threshold.json:val_recall}, ${runs/ae/ae_base_seed2/threshold.json:val_recall}, ${runs/ae/ae_base_seed3/threshold.json:val_recall}, ${runs/ae/ae_base/threshold.json:val_recall}) - mean(${runs/ae/ae_base_seed0:at_threshold.recall}, ${runs/ae/ae_base_seed1:at_threshold.recall}, ${runs/ae/ae_base_seed2:at_threshold.recall}, ${runs/ae/ae_base_seed3:at_threshold.recall}, ${runs/ae/ae_base:at_threshold.recall}) | pp1 }}
 for every seed and every variant (Figure 8): the random half of the frauds assigned to
 validation is systematically easier than the half assigned to test. With 236 / 237 frauds per
 half this is within the expected sampling variation of a 50/50 fraud split, but it is the
@@ -297,21 +297,21 @@ PCA reconstruction error (a linear autoencoder) with k = 5, 10, 15 components an
 Isolation Forest were fitted on the same training rows, thresholded by the same
 validation-legitimate quantile and scored by the same evaluator.
 
-| Model (random split, {{ ${runs/ae_base:n_fraud} }} test frauds) | ROC-AUC | Test FPR | Test recall [Wilson 95 %] |
+| Model (random split, {{ ${runs/ae/ae_base:n_fraud} }} test frauds) | ROC-AUC | Test FPR | Test recall [Wilson 95 %] |
 |---|---:|---:|---|
-| **Autoencoder** (base) | {{ ${runs/ae_base:roc_auc} | f3 }} | {{ ${runs/ae_base:at_threshold.fpr} | pct3 }} | **{{ ${runs/ae_base:at_threshold.recall} | pct1 }}** [{{ ${runs/ae_base:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_base:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| PCA k = 15 ({{ ${runs/baseline_pca_k15/train_summary.json:explained_variance_ratio} | pct1 }} variance) | {{ ${runs/baseline_pca_k15:roc_auc} | f3 }} | {{ ${runs/baseline_pca_k15:at_threshold.fpr} | pct3 }} | {{ ${runs/baseline_pca_k15:at_threshold.recall} | pct1 }} [{{ ${runs/baseline_pca_k15:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baseline_pca_k15:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| PCA k = 10 ({{ ${runs/baseline_pca_k10/train_summary.json:explained_variance_ratio} | pct1 }} variance) | {{ ${runs/baseline_pca_k10:roc_auc} | f3 }} | {{ ${runs/baseline_pca_k10:at_threshold.fpr} | pct3 }} | {{ ${runs/baseline_pca_k10:at_threshold.recall} | pct1 }} [{{ ${runs/baseline_pca_k10:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baseline_pca_k10:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| PCA k = 5 ({{ ${runs/baseline_pca_k5/train_summary.json:explained_variance_ratio} | pct1 }} variance; same bottleneck as the AE) | {{ ${runs/baseline_pca_k5:roc_auc} | f3 }} | {{ ${runs/baseline_pca_k5:at_threshold.fpr} | pct3 }} | {{ ${runs/baseline_pca_k5:at_threshold.recall} | pct1 }} [{{ ${runs/baseline_pca_k5:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baseline_pca_k5:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| Isolation Forest (200 trees) | {{ ${runs/baseline_iforest:roc_auc} | f3 }} | {{ ${runs/baseline_iforest:at_threshold.fpr} | pct3 }} | {{ ${runs/baseline_iforest:at_threshold.recall} | pct1 }} [{{ ${runs/baseline_iforest:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baseline_iforest:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| **Autoencoder** (base) | {{ ${runs/ae/ae_base:roc_auc} | f3 }} | {{ ${runs/ae/ae_base:at_threshold.fpr} | pct3 }} | **{{ ${runs/ae/ae_base:at_threshold.recall} | pct1 }}** [{{ ${runs/ae/ae_base:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_base:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| PCA k = 15 ({{ ${runs/baselines/baseline_pca_k15/train_summary.json:explained_variance_ratio} | pct1 }} variance) | {{ ${runs/baselines/baseline_pca_k15:roc_auc} | f3 }} | {{ ${runs/baselines/baseline_pca_k15:at_threshold.fpr} | pct3 }} | {{ ${runs/baselines/baseline_pca_k15:at_threshold.recall} | pct1 }} [{{ ${runs/baselines/baseline_pca_k15:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baselines/baseline_pca_k15:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| PCA k = 10 ({{ ${runs/baselines/baseline_pca_k10/train_summary.json:explained_variance_ratio} | pct1 }} variance) | {{ ${runs/baselines/baseline_pca_k10:roc_auc} | f3 }} | {{ ${runs/baselines/baseline_pca_k10:at_threshold.fpr} | pct3 }} | {{ ${runs/baselines/baseline_pca_k10:at_threshold.recall} | pct1 }} [{{ ${runs/baselines/baseline_pca_k10:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baselines/baseline_pca_k10:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| PCA k = 5 ({{ ${runs/baselines/baseline_pca_k5/train_summary.json:explained_variance_ratio} | pct1 }} variance; same bottleneck as the AE) | {{ ${runs/baselines/baseline_pca_k5:roc_auc} | f3 }} | {{ ${runs/baselines/baseline_pca_k5:at_threshold.fpr} | pct3 }} | {{ ${runs/baselines/baseline_pca_k5:at_threshold.recall} | pct1 }} [{{ ${runs/baselines/baseline_pca_k5:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baselines/baseline_pca_k5:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| Isolation Forest (200 trees) | {{ ${runs/baselines/baseline_iforest:roc_auc} | f3 }} | {{ ${runs/baselines/baseline_iforest:at_threshold.fpr} | pct3 }} | {{ ${runs/baselines/baseline_iforest:at_threshold.recall} | pct1 }} [{{ ${runs/baselines/baseline_iforest:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baselines/baseline_iforest:at_threshold.recall_ci_wilson.1} | pct1 }}] |
 
 At the same FPR the non-linear AE detects
-{{ ${runs/ae_base:at_threshold.recall} - ${runs/baseline_pca_k5:at_threshold.recall} | pp1 }} more
+{{ ${runs/ae/ae_base:at_threshold.recall} - ${runs/baselines/baseline_pca_k5:at_threshold.recall} | pp1 }} more
 of the frauds than the linear autoencoder with the same five-dimensional bottleneck and
-{{ ${runs/ae_base:at_threshold.recall} - ${runs/baseline_iforest:at_threshold.recall} | pp1 }} more
+{{ ${runs/ae/ae_base:at_threshold.recall} - ${runs/baselines/baseline_iforest:at_threshold.recall} | pp1 }} more
 than the Isolation Forest, although all ROC-AUCs lie between
-{{ min(${runs/ae_base:roc_auc}, ${runs/baseline_pca_k5:roc_auc}, ${runs/baseline_pca_k10:roc_auc}, ${runs/baseline_pca_k15:roc_auc}, ${runs/baseline_iforest:roc_auc}) | f3 }} and
-{{ max(${runs/ae_base:roc_auc}, ${runs/baseline_pca_k5:roc_auc}, ${runs/baseline_pca_k10:roc_auc}, ${runs/baseline_pca_k15:roc_auc}, ${runs/baseline_iforest:roc_auc}) | f3 }}.
+{{ min(${runs/ae/ae_base:roc_auc}, ${runs/baselines/baseline_pca_k5:roc_auc}, ${runs/baselines/baseline_pca_k10:roc_auc}, ${runs/baselines/baseline_pca_k15:roc_auc}, ${runs/baselines/baseline_iforest:roc_auc}) | f3 }} and
+{{ max(${runs/ae/ae_base:roc_auc}, ${runs/baselines/baseline_pca_k5:roc_auc}, ${runs/baselines/baseline_pca_k10:roc_auc}, ${runs/baselines/baseline_pca_k15:roc_auc}, ${runs/baselines/baseline_iforest:roc_auc}) | f3 }}.
 The ROC-AUC averages over all operating points and hides the difference; the advantage of the
 AE is concentrated in the low-FPR region that matters for an alerting system (Figure 9). None
 of the baselines approaches the criterion either.
@@ -327,36 +327,36 @@ The random split is the protocol used in the literature on this dataset, but a d
 system is trained on the past and applied to the future. In the temporal variant the
 legitimate transactions are ordered by `Time` and cut 60 / 20 / 20 %; frauds are assigned to
 the validation or test window by their own time stamp, and the
-{{ ${data/processed_temporal/data_report.json:rows.frauds_dropped_train_window} }} frauds that
+{{ ${data/processed/temporal/data_report.json:rows.frauds_dropped_train_window} }} frauds that
 fall into the training window are dropped (training stays legitimate-only). This leaves
-{{ ${data/processed_temporal/data_report.json:splits.val.fraud} }} validation and
-{{ ${data/processed_temporal/data_report.json:splits.test.fraud} }} test frauds, so intervals
+{{ ${data/processed/temporal/data_report.json:splits.val.fraud} }} validation and
+{{ ${data/processed/temporal/data_report.json:splits.test.fraud} }} test frauds, so intervals
 are wide.
 
-| Model (temporal split, {{ ${runs/ae_temporal:n_fraud} }} test frauds) | ROC-AUC | Test FPR | Test recall [Wilson 95 %] | Recall at oracle 1 % FPR |
+| Model (temporal split, {{ ${runs/ae/ae_temporal:n_fraud} }} test frauds) | ROC-AUC | Test FPR | Test recall [Wilson 95 %] | Recall at oracle 1 % FPR |
 |---|---:|---:|---|---:|
-| Autoencoder | {{ ${runs/ae_temporal:roc_auc} | f3 }} | {{ ${runs/ae_temporal:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_temporal:at_threshold.recall} | pct1 }} [{{ ${runs/ae_temporal:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_temporal:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/ae_temporal:recall_at_fpr.2.recall} | pct1 }} |
-| PCA k = 15 | {{ ${runs/baseline_pca_k15_temporal:roc_auc} | f3 }} | {{ ${runs/baseline_pca_k15_temporal:at_threshold.fpr} | pct3 }} | {{ ${runs/baseline_pca_k15_temporal:at_threshold.recall} | pct1 }} [{{ ${runs/baseline_pca_k15_temporal:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baseline_pca_k15_temporal:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/baseline_pca_k15_temporal:recall_at_fpr.2.recall} | pct1 }} |
-| PCA k = 10 | {{ ${runs/baseline_pca_k10_temporal:roc_auc} | f3 }} | {{ ${runs/baseline_pca_k10_temporal:at_threshold.fpr} | pct3 }} | {{ ${runs/baseline_pca_k10_temporal:at_threshold.recall} | pct1 }} [{{ ${runs/baseline_pca_k10_temporal:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baseline_pca_k10_temporal:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/baseline_pca_k10_temporal:recall_at_fpr.2.recall} | pct1 }} |
-| PCA k = 5 | {{ ${runs/baseline_pca_k5_temporal:roc_auc} | f3 }} | {{ ${runs/baseline_pca_k5_temporal:at_threshold.fpr} | pct3 }} | {{ ${runs/baseline_pca_k5_temporal:at_threshold.recall} | pct1 }} [{{ ${runs/baseline_pca_k5_temporal:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baseline_pca_k5_temporal:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/baseline_pca_k5_temporal:recall_at_fpr.2.recall} | pct1 }} |
-| Isolation Forest | {{ ${runs/baseline_iforest_temporal:roc_auc} | f3 }} | {{ ${runs/baseline_iforest_temporal:at_threshold.fpr} | pct3 }} | {{ ${runs/baseline_iforest_temporal:at_threshold.recall} | pct1 }} [{{ ${runs/baseline_iforest_temporal:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baseline_iforest_temporal:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/baseline_iforest_temporal:recall_at_fpr.2.recall} | pct1 }} |
+| Autoencoder | {{ ${runs/ae/ae_temporal:roc_auc} | f3 }} | {{ ${runs/ae/ae_temporal:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_temporal:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_temporal:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_temporal:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/ae/ae_temporal:recall_at_fpr.2.recall} | pct1 }} |
+| PCA k = 15 | {{ ${runs/baselines/baseline_pca_k15_temporal:roc_auc} | f3 }} | {{ ${runs/baselines/baseline_pca_k15_temporal:at_threshold.fpr} | pct3 }} | {{ ${runs/baselines/baseline_pca_k15_temporal:at_threshold.recall} | pct1 }} [{{ ${runs/baselines/baseline_pca_k15_temporal:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baselines/baseline_pca_k15_temporal:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/baselines/baseline_pca_k15_temporal:recall_at_fpr.2.recall} | pct1 }} |
+| PCA k = 10 | {{ ${runs/baselines/baseline_pca_k10_temporal:roc_auc} | f3 }} | {{ ${runs/baselines/baseline_pca_k10_temporal:at_threshold.fpr} | pct3 }} | {{ ${runs/baselines/baseline_pca_k10_temporal:at_threshold.recall} | pct1 }} [{{ ${runs/baselines/baseline_pca_k10_temporal:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baselines/baseline_pca_k10_temporal:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/baselines/baseline_pca_k10_temporal:recall_at_fpr.2.recall} | pct1 }} |
+| PCA k = 5 | {{ ${runs/baselines/baseline_pca_k5_temporal:roc_auc} | f3 }} | {{ ${runs/baselines/baseline_pca_k5_temporal:at_threshold.fpr} | pct3 }} | {{ ${runs/baselines/baseline_pca_k5_temporal:at_threshold.recall} | pct1 }} [{{ ${runs/baselines/baseline_pca_k5_temporal:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baselines/baseline_pca_k5_temporal:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/baselines/baseline_pca_k5_temporal:recall_at_fpr.2.recall} | pct1 }} |
+| Isolation Forest | {{ ${runs/baselines/baseline_iforest_temporal:roc_auc} | f3 }} | {{ ${runs/baselines/baseline_iforest_temporal:at_threshold.fpr} | pct3 }} | {{ ${runs/baselines/baseline_iforest_temporal:at_threshold.recall} | pct1 }} [{{ ${runs/baselines/baseline_iforest_temporal:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baselines/baseline_iforest_temporal:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/baselines/baseline_iforest_temporal:recall_at_fpr.2.recall} | pct1 }} |
 
 Two effects appear. First, the validation-legitimate threshold transfers to an FPR of only
-{{ ${runs/ae_temporal:at_threshold.fpr} | pct3 }} on later traffic: the score distribution of
+{{ ${runs/ae/ae_temporal:at_threshold.fpr} | pct3 }} on later traffic: the score distribution of
 legitimate transactions drifts downwards within two days, so a fixed quantile becomes
 conservative and costs the AE
-{{ ${runs/ae_temporal:recall_at_fpr.2.recall} - ${runs/ae_temporal:at_threshold.recall} | pp1 }}
+{{ ${runs/ae/ae_temporal:recall_at_fpr.2.recall} - ${runs/ae/ae_temporal:at_threshold.recall} | pp1 }}
 of recall relative to the oracle 1 % operating point. In production the quantile would be
 re-estimated on a rolling window of recent traffic. Second, the ranking itself is unaffected:
-the oracle recall at 1 % FPR ({{ ${runs/ae_temporal:recall_at_fpr.2.recall} | pct1 }}) is in line
-with the random-split figure ({{ ${runs/ae_base:recall_at_fpr.2.recall} | pct1 }}), and the AE stays ahead of every baseline.
+the oracle recall at 1 % FPR ({{ ${runs/ae/ae_temporal:recall_at_fpr.2.recall} | pct1 }}) is in line
+with the random-split figure ({{ ${runs/ae/ae_base:recall_at_fpr.2.recall} | pct1 }}), and the AE stays ahead of every baseline.
 
 ### 6.7 Which features drive the detection
 
 The mean squared residual per input feature (Figure 10) is largest, relative to legitimate
-traffic, on {{ ${runs/ae_base:per_feature.top_features.0} }},
-{{ ${runs/ae_base:per_feature.top_features.1} }}, {{ ${runs/ae_base:per_feature.top_features.2} }},
-{{ ${runs/ae_base:per_feature.top_features.3} }} and {{ ${runs/ae_base:per_feature.top_features.4} }}
+traffic, on {{ ${runs/ae/ae_base:per_feature.top_features.0} }},
+{{ ${runs/ae/ae_base:per_feature.top_features.1} }}, {{ ${runs/ae/ae_base:per_feature.top_features.2} }},
+{{ ${runs/ae/ae_base:per_feature.top_features.3} }} and {{ ${runs/ae/ae_base:per_feature.top_features.4} }}
 – the components that supervised studies on this dataset also identify as the most
 discriminative. `Amount` and the hour-of-day pair contribute little, which is consistent with
 the no-time ablation.
@@ -370,52 +370,52 @@ transactions, sorted by their ratio.*
 
 The v1 protocol put half of the frauds into validation although the threshold never reads a
 fraud label (Section 4). Under the *pooled protocol* the legitimate split is unchanged, every
-fraud is a test fraud and the checkpoint is byte-identical to `runs/ae_base`; only the
+fraud is a test fraud and the checkpoint is byte-identical to `runs/ae/ae_base`; only the
 measurement changes. Re-drawing the legitimate split with five data seeds (train seed fixed)
 separates split variance from the sampling interval.
 
 | Measurement of the same legit-only AE | Test frauds | Test FPR | Test recall [Wilson 95 %] |
 |---|---:|---:|---|
-| v1 split (Section 6.1) | {{ ${runs/ae_base:n_fraud} }} | {{ ${runs/ae_base:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_base:at_threshold.recall} | pct1 }} [{{ ${runs/ae_base:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_base:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| pooled protocol, same split | {{ ${runs/ae_pooled:n_fraud} }} | {{ ${runs/ae_pooled:at_threshold.fpr} | pct3 }} | **{{ ${runs/ae_pooled:at_threshold.recall} | pct1 }}** [{{ ${runs/ae_pooled:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_pooled:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| pooled, five re-drawn legit splits (mean ± std) | 473 | {{ min(${runs/ae_pooled_dseed0:at_threshold.fpr}, ${runs/ae_pooled_dseed1:at_threshold.fpr}, ${runs/ae_pooled_dseed2:at_threshold.fpr}, ${runs/ae_pooled_dseed3:at_threshold.fpr}, ${runs/ae_pooled_dseed4:at_threshold.fpr}) | pct2 }} – {{ max(${runs/ae_pooled_dseed0:at_threshold.fpr}, ${runs/ae_pooled_dseed1:at_threshold.fpr}, ${runs/ae_pooled_dseed2:at_threshold.fpr}, ${runs/ae_pooled_dseed3:at_threshold.fpr}, ${runs/ae_pooled_dseed4:at_threshold.fpr}) | pct2 }} | {{ mean(${runs/ae_pooled_dseed0:at_threshold.recall}, ${runs/ae_pooled_dseed1:at_threshold.recall}, ${runs/ae_pooled_dseed2:at_threshold.recall}, ${runs/ae_pooled_dseed3:at_threshold.recall}, ${runs/ae_pooled_dseed4:at_threshold.recall}) | pct1 }} ± {{ std(${runs/ae_pooled_dseed0:at_threshold.recall}, ${runs/ae_pooled_dseed1:at_threshold.recall}, ${runs/ae_pooled_dseed2:at_threshold.recall}, ${runs/ae_pooled_dseed3:at_threshold.recall}, ${runs/ae_pooled_dseed4:at_threshold.recall}) | pp1 }} |
-| literature protocol (no duplicate removal, all frauds in test) | {{ ${runs/ae_literature:n_fraud} }} | {{ ${runs/ae_literature:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_literature:at_threshold.recall} | pct1 }} [{{ ${runs/ae_literature:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_literature:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| PCA k = 15, pooled | 473 | {{ ${runs/baseline_pca_k15_pooled:at_threshold.fpr} | pct3 }} | {{ ${runs/baseline_pca_k15_pooled:at_threshold.recall} | pct1 }} [{{ ${runs/baseline_pca_k15_pooled:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baseline_pca_k15_pooled:at_threshold.recall_ci_wilson.1} | pct1 }}] |
-| Isolation Forest, pooled | 473 | {{ ${runs/baseline_iforest_pooled:at_threshold.fpr} | pct3 }} | {{ ${runs/baseline_iforest_pooled:at_threshold.recall} | pct1 }} [{{ ${runs/baseline_iforest_pooled:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baseline_iforest_pooled:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| v1 split (Section 6.1) | {{ ${runs/ae/ae_base:n_fraud} }} | {{ ${runs/ae/ae_base:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_base:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_base:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_base:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| pooled protocol, same split | {{ ${runs/ae/ae_pooled:n_fraud} }} | {{ ${runs/ae/ae_pooled:at_threshold.fpr} | pct3 }} | **{{ ${runs/ae/ae_pooled:at_threshold.recall} | pct1 }}** [{{ ${runs/ae/ae_pooled:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_pooled:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| pooled, five re-drawn legit splits (mean ± std) | 473 | {{ min(${runs/ae/ae_pooled_dseed0:at_threshold.fpr}, ${runs/ae/ae_pooled_dseed1:at_threshold.fpr}, ${runs/ae/ae_pooled_dseed2:at_threshold.fpr}, ${runs/ae/ae_pooled_dseed3:at_threshold.fpr}, ${runs/ae/ae_pooled_dseed4:at_threshold.fpr}) | pct2 }} – {{ max(${runs/ae/ae_pooled_dseed0:at_threshold.fpr}, ${runs/ae/ae_pooled_dseed1:at_threshold.fpr}, ${runs/ae/ae_pooled_dseed2:at_threshold.fpr}, ${runs/ae/ae_pooled_dseed3:at_threshold.fpr}, ${runs/ae/ae_pooled_dseed4:at_threshold.fpr}) | pct2 }} | {{ mean(${runs/ae/ae_pooled_dseed0:at_threshold.recall}, ${runs/ae/ae_pooled_dseed1:at_threshold.recall}, ${runs/ae/ae_pooled_dseed2:at_threshold.recall}, ${runs/ae/ae_pooled_dseed3:at_threshold.recall}, ${runs/ae/ae_pooled_dseed4:at_threshold.recall}) | pct1 }} ± {{ std(${runs/ae/ae_pooled_dseed0:at_threshold.recall}, ${runs/ae/ae_pooled_dseed1:at_threshold.recall}, ${runs/ae/ae_pooled_dseed2:at_threshold.recall}, ${runs/ae/ae_pooled_dseed3:at_threshold.recall}, ${runs/ae/ae_pooled_dseed4:at_threshold.recall}) | pp1 }} |
+| literature protocol (no duplicate removal, all frauds in test) | {{ ${runs/ae/ae_literature:n_fraud} }} | {{ ${runs/ae/ae_literature:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_literature:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_literature:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_literature:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| PCA k = 15, pooled | 473 | {{ ${runs/baselines/baseline_pca_k15_pooled:at_threshold.fpr} | pct3 }} | {{ ${runs/baselines/baseline_pca_k15_pooled:at_threshold.recall} | pct1 }} [{{ ${runs/baselines/baseline_pca_k15_pooled:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baselines/baseline_pca_k15_pooled:at_threshold.recall_ci_wilson.1} | pct1 }}] |
+| Isolation Forest, pooled | 473 | {{ ${runs/baselines/baseline_iforest_pooled:at_threshold.fpr} | pct3 }} | {{ ${runs/baselines/baseline_iforest_pooled:at_threshold.recall} | pct1 }} [{{ ${runs/baselines/baseline_iforest_pooled:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/baselines/baseline_iforest_pooled:at_threshold.recall_ci_wilson.1} | pct1 }}] |
 
-The v1 validation ({{ ${runs/ae_base/threshold.json:val_recall} | pct1 }}) and test
-({{ ${runs/ae_base:at_threshold.recall} | pct1 }}) halves are two draws of one
-{{ ${runs/ae_pooled:at_threshold.recall} | pct1 }} detector; the interval is half as wide
-and the criterion ({{ ${runs/ae_pooled:criterion.tp_required} }} of 473 frauds) is still
-{{ ${runs/ae_pooled:meets_target} | verdict }}. The literature row gains about 1.5 pp from
+The v1 validation ({{ ${runs/ae/ae_base/threshold.json:val_recall} | pct1 }}) and test
+({{ ${runs/ae/ae_base:at_threshold.recall} | pct1 }}) halves are two draws of one
+{{ ${runs/ae/ae_pooled:at_threshold.recall} | pct1 }} detector; the interval is half as wide
+and the criterion ({{ ${runs/ae/ae_pooled:criterion.tp_required} }} of 473 frauds) is still
+{{ ${runs/ae/ae_pooled:meets_target} | verdict }}. The literature row gains about 1.5 pp from
 duplicated frauds and a lower FPR and is shown for comparability only.
 
 **Diagnosis of the missed frauds** (`fraud-ae diagnose`, Figure 11). The
-{{ ${runs/ae_pooled/diagnostics.json:n_missed} }} missed frauds have a median score of
-{{ ${runs/ae_pooled/diagnostics.json:groups.missed.score_median} | f3 }} (legitimate
-{{ ${runs/ae_pooled/diagnostics.json:groups.legit.score_median} | f3 }}, detected frauds
-{{ ${runs/ae_pooled/diagnostics.json:groups.detected.score_median} | f1 }}), i.e. the
-{{ ${runs/ae_pooled/diagnostics.json:groups.missed.legit_percentile_median} * 100 | f1 }}th
+{{ ${runs/ae/ae_pooled/diagnostics.json:n_missed} }} missed frauds have a median score of
+{{ ${runs/ae/ae_pooled/diagnostics.json:groups.missed.score_median} | f3 }} (legitimate
+{{ ${runs/ae/ae_pooled/diagnostics.json:groups.legit.score_median} | f3 }}, detected frauds
+{{ ${runs/ae/ae_pooled/diagnostics.json:groups.detected.score_median} | f1 }}), i.e. the
+{{ ${runs/ae/ae_pooled/diagnostics.json:groups.missed.legit_percentile_median} * 100 | f1 }}th
 percentile of legitimate scores while the threshold sits at the 99.1st; their median amount is
-{{ ${runs/ae_pooled/diagnostics.json:groups.missed.amount_median} | f2 }} and they are spread
+{{ ${runs/ae/ae_pooled/diagnostics.json:groups.missed.amount_median} | f2 }} and they are spread
 over the day. On the five most separating features
-({{ ${runs/ae_pooled/diagnostics.json:top_features.features.0} }},
-{{ ${runs/ae_pooled/diagnostics.json:top_features.features.1} }},
-{{ ${runs/ae_pooled/diagnostics.json:top_features.features.2} }},
-{{ ${runs/ae_pooled/diagnostics.json:top_features.features.3} }},
-{{ ${runs/ae_pooled/diagnostics.json:top_features.features.4} }}) detected frauds average
-{{ ${runs/ae_pooled/diagnostics.json:top_features.detected_mean.0} | f1 }} to
-{{ ${runs/ae_pooled/diagnostics.json:top_features.detected_mean.4} | f1 }} standard
-deviations, missed frauds {{ ${runs/ae_pooled/diagnostics.json:top_features.missed_mean.1} | f1 }} to
-{{ ${runs/ae_pooled/diagnostics.json:top_features.missed_mean.0} | f1 }} – they lie on the
+({{ ${runs/ae/ae_pooled/diagnostics.json:top_features.features.0} }},
+{{ ${runs/ae/ae_pooled/diagnostics.json:top_features.features.1} }},
+{{ ${runs/ae/ae_pooled/diagnostics.json:top_features.features.2} }},
+{{ ${runs/ae/ae_pooled/diagnostics.json:top_features.features.3} }},
+{{ ${runs/ae/ae_pooled/diagnostics.json:top_features.features.4} }}) detected frauds average
+{{ ${runs/ae/ae_pooled/diagnostics.json:top_features.detected_mean.0} | f1 }} to
+{{ ${runs/ae/ae_pooled/diagnostics.json:top_features.detected_mean.4} | f1 }} standard
+deviations, missed frauds {{ ${runs/ae/ae_pooled/diagnostics.json:top_features.missed_mean.1} | f1 }} to
+{{ ${runs/ae/ae_pooled/diagnostics.json:top_features.missed_mean.0} | f1 }} – they lie on the
 legitimate manifold. The other detectors do not see them either: at their own thresholds PCA
-k = 15 alarms on {{ ${runs/ae_pooled/diagnostics.json:against.0.caught_of_missed_own} }} of
-the {{ ${runs/ae_pooled/diagnostics.json:n_missed} }}, the Isolation Forest on
-{{ ${runs/ae_pooled/diagnostics.json:against.2.caught_of_missed_own} }}; the union of all
-four detectors reaches {{ ${runs/ae_pooled/diagnostics.json:fusion.union_own.recall} | pct1 }}
-at {{ ${runs/ae_pooled/diagnostics.json:fusion.union_own.fpr} | pct2 }} FPR and rank-average
-fusion {{ ${runs/ae_pooled/diagnostics.json:fusion.rank_fusion.recall} | pct1 }} at
-{{ ${runs/ae_pooled/diagnostics.json:fusion.rank_fusion.fpr} | pct2 }}. No unsupervised
+k = 15 alarms on {{ ${runs/ae/ae_pooled/diagnostics.json:against.0.caught_of_missed_own} }} of
+the {{ ${runs/ae/ae_pooled/diagnostics.json:n_missed} }}, the Isolation Forest on
+{{ ${runs/ae/ae_pooled/diagnostics.json:against.2.caught_of_missed_own} }}; the union of all
+four detectors reaches {{ ${runs/ae/ae_pooled/diagnostics.json:fusion.union_own.recall} | pct1 }}
+at {{ ${runs/ae/ae_pooled/diagnostics.json:fusion.union_own.fpr} | pct2 }} FPR and rank-average
+fusion {{ ${runs/ae/ae_pooled/diagnostics.json:fusion.rank_fusion.recall} | pct1 }} at
+{{ ${runs/ae/ae_pooled/diagnostics.json:fusion.rank_fusion.fpr} | pct2 }}. No unsupervised
 combination reaches 85 %.
 
 ![Figure 11 – missed frauds](figures/missed_frauds_ae_pooled.png)
@@ -427,23 +427,23 @@ amount and the means of the most separating features.*
 
 Six legit-only candidates were run on data seed 0 under a pre-registered rule (best pooled
 recall with FPR < 1 % is re-run on data seeds 1–4 next to the base AE; configs
-`configs/v2_unsup_*.toml`, table `results/v2_unsupervised.md`).
+`configs/v2/v2_unsup_*.toml`, table `results/v2/v2_unsupervised.md`).
 
-| Candidate (data seed 0; base AE {{ ${runs/ae_pooled_dseed0:at_threshold.recall} | pct1 }} at {{ ${runs/ae_pooled_dseed0:at_threshold.fpr} | pct3 }}) | Test FPR | Test recall [Wilson 95 %] | Recall at oracle 0.1 % FPR |
+| Candidate (data seed 0; base AE {{ ${runs/ae/ae_pooled_dseed0:at_threshold.recall} | pct1 }} at {{ ${runs/ae/ae_pooled_dseed0:at_threshold.fpr} | pct3 }}) | Test FPR | Test recall [Wilson 95 %] | Recall at oracle 0.1 % FPR |
 |---|---:|---|---:|
-| legit split 80 / 10 / 10 (a third more training rows) | {{ ${runs/ae_train80_dseed0:at_threshold.fpr} | pct3 }} | **{{ ${runs/ae_train80_dseed0:at_threshold.recall} | pct1 }}** [{{ ${runs/ae_train80_dseed0:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_train80_dseed0:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/ae_train80_dseed0:recall_at_fpr.0.recall} | pct1 }} |
-| night / day legit quantiles (hour-segmented threshold) | {{ ${runs/ae_by_hour_dseed0:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_by_hour_dseed0:at_threshold.recall} | pct1 }} [{{ ${runs/ae_by_hour_dseed0:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_by_hour_dseed0:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/ae_by_hour_dseed0:recall_at_fpr.0.recall} | pct1 }} |
-| variational AE, reconstruction probability [3] | {{ ${runs/ae_vae_dseed0:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_vae_dseed0:at_threshold.recall} | pct1 }} [{{ ${runs/ae_vae_dseed0:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_vae_dseed0:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/ae_vae_dseed0:recall_at_fpr.0.recall} | pct1 }} |
-| z(log MSE) + z(latent GMM NLL), 8 components | {{ ${runs/ae_latent_gmm8_dseed0:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_latent_gmm8_dseed0:at_threshold.recall} | pct1 }} [{{ ${runs/ae_latent_gmm8_dseed0:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_latent_gmm8_dseed0:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/ae_latent_gmm8_dseed0:recall_at_fpr.0.recall} | pct1 }} |
-| latent GMM NLL alone | {{ ${runs/ae_latent_nll_dseed0:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_latent_nll_dseed0:at_threshold.recall} | pct1 }} [{{ ${runs/ae_latent_nll_dseed0:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_latent_nll_dseed0:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/ae_latent_nll_dseed0:recall_at_fpr.0.recall} | pct1 }} |
+| legit split 80 / 10 / 10 (a third more training rows) | {{ ${runs/ae/ae_train80_dseed0:at_threshold.fpr} | pct3 }} | **{{ ${runs/ae/ae_train80_dseed0:at_threshold.recall} | pct1 }}** [{{ ${runs/ae/ae_train80_dseed0:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_train80_dseed0:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/ae/ae_train80_dseed0:recall_at_fpr.0.recall} | pct1 }} |
+| night / day legit quantiles (hour-segmented threshold) | {{ ${runs/ae/ae_by_hour_dseed0:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_by_hour_dseed0:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_by_hour_dseed0:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_by_hour_dseed0:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/ae/ae_by_hour_dseed0:recall_at_fpr.0.recall} | pct1 }} |
+| variational AE, reconstruction probability [3] | {{ ${runs/ae/ae_vae_dseed0:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_vae_dseed0:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_vae_dseed0:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_vae_dseed0:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/ae/ae_vae_dseed0:recall_at_fpr.0.recall} | pct1 }} |
+| z(log MSE) + z(latent GMM NLL), 8 components | {{ ${runs/ae/ae_latent_gmm8_dseed0:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_latent_gmm8_dseed0:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_latent_gmm8_dseed0:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_latent_gmm8_dseed0:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/ae/ae_latent_gmm8_dseed0:recall_at_fpr.0.recall} | pct1 }} |
+| latent GMM NLL alone | {{ ${runs/ae/ae_latent_nll_dseed0:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_latent_nll_dseed0:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_latent_nll_dseed0:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_latent_nll_dseed0:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/ae/ae_latent_nll_dseed0:recall_at_fpr.0.recall} | pct1 }} |
 
 The 80 / 10 / 10 split won the selection but not the confirmation: over the five splits it
-averages {{ mean(${runs/ae_train80_dseed0:at_threshold.recall}, ${runs/ae_train80_dseed1:at_threshold.recall}, ${runs/ae_train80_dseed2:at_threshold.recall}, ${runs/ae_train80_dseed3:at_threshold.recall}, ${runs/ae_train80_dseed4:at_threshold.recall}) | pct1 }} ±
-{{ std(${runs/ae_train80_dseed0:at_threshold.recall}, ${runs/ae_train80_dseed1:at_threshold.recall}, ${runs/ae_train80_dseed2:at_threshold.recall}, ${runs/ae_train80_dseed3:at_threshold.recall}, ${runs/ae_train80_dseed4:at_threshold.recall}) | pp1 }}
-against {{ mean(${runs/ae_pooled_dseed0:at_threshold.recall}, ${runs/ae_pooled_dseed1:at_threshold.recall}, ${runs/ae_pooled_dseed2:at_threshold.recall}, ${runs/ae_pooled_dseed3:at_threshold.recall}, ${runs/ae_pooled_dseed4:at_threshold.recall}) | pct1 }} ±
-{{ std(${runs/ae_pooled_dseed0:at_threshold.recall}, ${runs/ae_pooled_dseed1:at_threshold.recall}, ${runs/ae_pooled_dseed2:at_threshold.recall}, ${runs/ae_pooled_dseed3:at_threshold.recall}, ${runs/ae_pooled_dseed4:at_threshold.recall}) | pp1 }}
+averages {{ mean(${runs/ae/ae_train80_dseed0:at_threshold.recall}, ${runs/ae/ae_train80_dseed1:at_threshold.recall}, ${runs/ae/ae_train80_dseed2:at_threshold.recall}, ${runs/ae/ae_train80_dseed3:at_threshold.recall}, ${runs/ae/ae_train80_dseed4:at_threshold.recall}) | pct1 }} ±
+{{ std(${runs/ae/ae_train80_dseed0:at_threshold.recall}, ${runs/ae/ae_train80_dseed1:at_threshold.recall}, ${runs/ae/ae_train80_dseed2:at_threshold.recall}, ${runs/ae/ae_train80_dseed3:at_threshold.recall}, ${runs/ae/ae_train80_dseed4:at_threshold.recall}) | pp1 }}
+against {{ mean(${runs/ae/ae_pooled_dseed0:at_threshold.recall}, ${runs/ae/ae_pooled_dseed1:at_threshold.recall}, ${runs/ae/ae_pooled_dseed2:at_threshold.recall}, ${runs/ae/ae_pooled_dseed3:at_threshold.recall}, ${runs/ae/ae_pooled_dseed4:at_threshold.recall}) | pct1 }} ±
+{{ std(${runs/ae/ae_pooled_dseed0:at_threshold.recall}, ${runs/ae/ae_pooled_dseed1:at_threshold.recall}, ${runs/ae/ae_pooled_dseed2:at_threshold.recall}, ${runs/ae/ae_pooled_dseed3:at_threshold.recall}, ${runs/ae/ae_pooled_dseed4:at_threshold.recall}) | pp1 }}
 for the base AE, a paired difference within noise; the best single split is
-{{ max(${runs/ae_train80_dseed0:at_threshold.recall}, ${runs/ae_train80_dseed1:at_threshold.recall}, ${runs/ae_train80_dseed2:at_threshold.recall}, ${runs/ae_train80_dseed3:at_threshold.recall}, ${runs/ae_train80_dseed4:at_threshold.recall}) | pct1 }}.
+{{ max(${runs/ae/ae_train80_dseed0:at_threshold.recall}, ${runs/ae/ae_train80_dseed1:at_threshold.recall}, ${runs/ae/ae_train80_dseed2:at_threshold.recall}, ${runs/ae/ae_train80_dseed3:at_threshold.recall}, ${runs/ae/ae_train80_dseed4:at_threshold.recall}) | pct1 }}.
 Two negative results are worth stating: the latent code of the 5-D bottleneck carries no
 usable density signal for this fraud population (the GMM term costs 25–28 pp when added to the
 residual), and the VAE's reconstruction probability equals plain MSE at 1 % FPR but is clearly
@@ -453,39 +453,39 @@ high-residual features. **The ceiling of the legit-only setting on this feature 
 
 ### 6.10 Labels inside the model (v2)
 
-The {{ ${runs/sup_hgb:n_fraud} }} frauds are cut into five fixed folds. The fold-*k* model is
+The {{ ${runs/supervised/sup_hgb:n_fraud} }} frauds are cut into five fixed folds. The fold-*k* model is
 fitted on all training legitimate rows plus the frauds of the other folds, takes its threshold
 from the 0.9 % quantile of its scores on the legitimate validation rows (never a fraud label),
 and scores only the fold-*k* rows; scores are divided by the fold threshold, so every method
-is evaluated out-of-fold on all 473 frauds at the common threshold 1.0 (`results/v2_supervised.md`).
-Hyper-parameters are fixed in `configs/v2_supervised.toml`. Every method is also trained with
-25 / 50 / 100 labelled frauds per fold (`results/v2_few_label.md`, Figure 13).
+is evaluated out-of-fold on all 473 frauds at the common threshold 1.0 (`results/v2/v2_supervised.md`).
+Hyper-parameters are fixed in `configs/v2/v2_supervised.toml`. Every method is also trained with
+25 / 50 / 100 labelled frauds per fold (`results/v2/v2_few_label.md`, Figure 13).
 
 | Method (out-of-fold, all labels) | Test FPR | Recall [Wilson 95 %] | 25 / 50 / 100 labels per fold |
 |---|---:|---|---|
-| gradient boosting on `[x, AE residual, AE score]` | {{ ${runs/sup_hybrid_hgb:at_threshold.fpr} | pct3 }} | **{{ ${runs/sup_hybrid_hgb:at_threshold.recall} | pct1 }}** [{{ ${runs/sup_hybrid_hgb:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/sup_hybrid_hgb:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/sup_hybrid_hgb/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/sup_hybrid_hgb/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/sup_hybrid_hgb/few_label.json:budgets.2.recall} | pct1 }} |
-| gradient boosting, class-weighted (`hgb`) | {{ ${runs/sup_hgb:at_threshold.fpr} | pct3 }} | **{{ ${runs/sup_hgb:at_threshold.recall} | pct1 }}** [{{ ${runs/sup_hgb:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/sup_hgb:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/sup_hgb/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/sup_hgb/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/sup_hgb/few_label.json:budgets.2.recall} | pct1 }} |
-| logistic regression, class-weighted | {{ ${runs/sup_logreg:at_threshold.fpr} | pct3 }} | **{{ ${runs/sup_logreg:at_threshold.recall} | pct1 }}** [{{ ${runs/sup_logreg:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/sup_logreg:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/sup_logreg/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/sup_logreg/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/sup_logreg/few_label.json:budgets.2.recall} | pct1 }} |
-| gradient boosting, legit under-sampled 20 : 1 | {{ ${runs/sup_hgb_under:at_threshold.fpr} | pct3 }} | **{{ ${runs/sup_hgb_under:at_threshold.recall} | pct1 }}** [{{ ${runs/sup_hgb_under:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/sup_hgb_under:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/sup_hgb_under/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/sup_hgb_under/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/sup_hgb_under/few_label.json:budgets.2.recall} | pct1 }} |
-| logistic regression on `[x, AE residual, AE score]` | {{ ${runs/sup_hybrid_logreg:at_threshold.fpr} | pct3 }} | {{ ${runs/sup_hybrid_logreg:at_threshold.recall} | pct1 }} [{{ ${runs/sup_hybrid_logreg:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/sup_hybrid_logreg:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/sup_hybrid_logreg/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/sup_hybrid_logreg/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/sup_hybrid_logreg/few_label.json:budgets.2.recall} | pct1 }} |
-| **the AE**, fine-tuned with a margin loss on frauds (`neg_ae`) | {{ ${runs/sup_neg_ae:at_threshold.fpr} | pct3 }} | {{ ${runs/sup_neg_ae:at_threshold.recall} | pct1 }} [{{ ${runs/sup_neg_ae:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/sup_neg_ae:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/sup_neg_ae/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/sup_neg_ae/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/sup_neg_ae/few_label.json:budgets.2.recall} | pct1 }} |
-| MLP 31-20-10-1, balanced mini-batches | {{ ${runs/sup_mlp:at_threshold.fpr} | pct3 }} | {{ ${runs/sup_mlp:at_threshold.recall} | pct1 }} [{{ ${runs/sup_mlp:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/sup_mlp:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/sup_mlp/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/sup_mlp/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/sup_mlp/few_label.json:budgets.2.recall} | pct1 }} |
-| the AE with a Deep-SAD latent term [9] | {{ ${runs/sup_sad_ae:at_threshold.fpr} | pct3 }} | {{ ${runs/sup_sad_ae:at_threshold.recall} | pct1 }} [{{ ${runs/sup_sad_ae:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/sup_sad_ae:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/sup_sad_ae/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/sup_sad_ae/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/sup_sad_ae/few_label.json:budgets.2.recall} | pct1 }} |
-| legit-only AE (Section 6.8, no labels) | {{ ${runs/ae_pooled:at_threshold.fpr} | pct3 }} | {{ ${runs/ae_pooled:at_threshold.recall} | pct1 }} [{{ ${runs/ae_pooled:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae_pooled:at_threshold.recall_ci_wilson.1} | pct1 }}] | – |
+| gradient boosting on `[x, AE residual, AE score]` | {{ ${runs/supervised/sup_hybrid_hgb:at_threshold.fpr} | pct3 }} | **{{ ${runs/supervised/sup_hybrid_hgb:at_threshold.recall} | pct1 }}** [{{ ${runs/supervised/sup_hybrid_hgb:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/supervised/sup_hybrid_hgb:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/supervised/sup_hybrid_hgb/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/supervised/sup_hybrid_hgb/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/supervised/sup_hybrid_hgb/few_label.json:budgets.2.recall} | pct1 }} |
+| gradient boosting, class-weighted (`hgb`) | {{ ${runs/supervised/sup_hgb:at_threshold.fpr} | pct3 }} | **{{ ${runs/supervised/sup_hgb:at_threshold.recall} | pct1 }}** [{{ ${runs/supervised/sup_hgb:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/supervised/sup_hgb:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/supervised/sup_hgb/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/supervised/sup_hgb/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/supervised/sup_hgb/few_label.json:budgets.2.recall} | pct1 }} |
+| logistic regression, class-weighted | {{ ${runs/supervised/sup_logreg:at_threshold.fpr} | pct3 }} | **{{ ${runs/supervised/sup_logreg:at_threshold.recall} | pct1 }}** [{{ ${runs/supervised/sup_logreg:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/supervised/sup_logreg:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/supervised/sup_logreg/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/supervised/sup_logreg/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/supervised/sup_logreg/few_label.json:budgets.2.recall} | pct1 }} |
+| gradient boosting, legit under-sampled 20 : 1 | {{ ${runs/supervised/sup_hgb_under:at_threshold.fpr} | pct3 }} | **{{ ${runs/supervised/sup_hgb_under:at_threshold.recall} | pct1 }}** [{{ ${runs/supervised/sup_hgb_under:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/supervised/sup_hgb_under:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/supervised/sup_hgb_under/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/supervised/sup_hgb_under/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/supervised/sup_hgb_under/few_label.json:budgets.2.recall} | pct1 }} |
+| logistic regression on `[x, AE residual, AE score]` | {{ ${runs/supervised/sup_hybrid_logreg:at_threshold.fpr} | pct3 }} | {{ ${runs/supervised/sup_hybrid_logreg:at_threshold.recall} | pct1 }} [{{ ${runs/supervised/sup_hybrid_logreg:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/supervised/sup_hybrid_logreg:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/supervised/sup_hybrid_logreg/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/supervised/sup_hybrid_logreg/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/supervised/sup_hybrid_logreg/few_label.json:budgets.2.recall} | pct1 }} |
+| **the AE**, fine-tuned with a margin loss on frauds (`neg_ae`) | {{ ${runs/supervised/sup_neg_ae:at_threshold.fpr} | pct3 }} | {{ ${runs/supervised/sup_neg_ae:at_threshold.recall} | pct1 }} [{{ ${runs/supervised/sup_neg_ae:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/supervised/sup_neg_ae:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/supervised/sup_neg_ae/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/supervised/sup_neg_ae/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/supervised/sup_neg_ae/few_label.json:budgets.2.recall} | pct1 }} |
+| MLP 31-20-10-1, balanced mini-batches | {{ ${runs/supervised/sup_mlp:at_threshold.fpr} | pct3 }} | {{ ${runs/supervised/sup_mlp:at_threshold.recall} | pct1 }} [{{ ${runs/supervised/sup_mlp:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/supervised/sup_mlp:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/supervised/sup_mlp/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/supervised/sup_mlp/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/supervised/sup_mlp/few_label.json:budgets.2.recall} | pct1 }} |
+| the AE with a Deep-SAD latent term [9] | {{ ${runs/supervised/sup_sad_ae:at_threshold.fpr} | pct3 }} | {{ ${runs/supervised/sup_sad_ae:at_threshold.recall} | pct1 }} [{{ ${runs/supervised/sup_sad_ae:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/supervised/sup_sad_ae:at_threshold.recall_ci_wilson.1} | pct1 }}] | {{ ${runs/supervised/sup_sad_ae/few_label.json:budgets.0.recall} | pct1 }} / {{ ${runs/supervised/sup_sad_ae/few_label.json:budgets.1.recall} | pct1 }} / {{ ${runs/supervised/sup_sad_ae/few_label.json:budgets.2.recall} | pct1 }} |
+| legit-only AE (Section 6.8, no labels) | {{ ${runs/ae/ae_pooled:at_threshold.fpr} | pct3 }} | {{ ${runs/ae/ae_pooled:at_threshold.recall} | pct1 }} [{{ ${runs/ae/ae_pooled:at_threshold.recall_ci_wilson.0} | pct1 }}, {{ ${runs/ae/ae_pooled:at_threshold.recall_ci_wilson.1} | pct1 }}] | – |
 
-**The criterion is {{ ${runs/sup_hgb:meets_target} | verdict }}** by every method that sees
+**The criterion is {{ ${runs/supervised/sup_hgb:meets_target} | verdict }}** by every method that sees
 the labelled frauds, the autoencoder itself included; four methods keep the whole interval
 above 85 %. Labels buy
-+{{ ${runs/sup_hybrid_hgb:at_threshold.recall} - ${runs/ae_pooled:at_threshold.recall} | pp1 }}
++{{ ${runs/supervised/sup_hybrid_hgb:at_threshold.recall} - ${runs/ae/ae_pooled:at_threshold.recall} | pp1 }}
 for the best classifier and
-+{{ ${runs/sup_neg_ae:at_threshold.recall} - ${runs/ae_pooled:at_threshold.recall} | pp1 }}
++{{ ${runs/supervised/sup_neg_ae:at_threshold.recall} - ${runs/ae/ae_pooled:at_threshold.recall} | pp1 }}
 for the AE; tree models and the fine-tuned AEs degrade gracefully (25 labels per fold still add
 1–3 pp over no labels, about 50 reach 85 % with under-sampled gradient boosting), while the
 linear and MLP classifiers need ≥ 100 labels to beat the legit-only AE at all. The AE as an
 extra feature changes gradient boosting by
-{{ ${runs/sup_hybrid_hgb:at_threshold.recall} - ${runs/sup_hgb:at_threshold.recall} | pp1 }}
+{{ ${runs/supervised/sup_hybrid_hgb:at_threshold.recall} - ${runs/supervised/sup_hgb:at_threshold.recall} | pp1 }}
 at all labels and by nothing or less at smaller budgets, and costs the linear model
-{{ ${runs/sup_logreg:at_threshold.recall} - ${runs/sup_hybrid_logreg:at_threshold.recall} | pp1 }}:
+{{ ${runs/supervised/sup_logreg:at_threshold.recall} - ${runs/supervised/sup_hybrid_logreg:at_threshold.recall} | pp1 }}:
 once labels exist, the reconstruction residual adds nothing that gradient boosting cannot learn
 from `x` itself. Precision at this operating point is 44–48 % for every labelled method.
 
@@ -503,17 +503,17 @@ dashed line = legit-only AE.*
 
 **Rolling threshold** (Figure 14). On the temporal split of Section 6.6 the models see the
 first 60 % of traffic (the labelled ones also its
-{{ ${results/v2_robustness.json:rolling.train_window_frauds} }} frauds); the last 40 % is cut into
-{{ ${results/v2_robustness.json:rolling.n_windows} }} windows of equal legitimate count (≈ 14 k rows), window 0
+{{ ${results/v2/v2_robustness.json:rolling.train_window_frauds} }} frauds); the last 40 % is cut into
+{{ ${results/v2/v2_robustness.json:rolling.n_windows} }} windows of equal legitimate count (≈ 14 k rows), window 0
 calibrates the fixed 0.9 % legit-quantile threshold (the v1 procedure) and windows 1–7
-({{ ${results/v2_robustness.json:rolling.models.hgb.summary.fixed.n_fraud} }} frauds) are evaluated with it and with
+({{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.fixed.n_fraud} }} frauds) are evaluated with it and with
 the quantile re-estimated on the previous window's legitimate rows.
 
 | Model | Fixed threshold: FPR mean (windows in [0.8 %, 1.0 %]) | Rolling threshold: FPR mean (in band) | Recall on the later frauds, rolling [Wilson 95 %] |
 |---|---|---|---|
-| legit-only AE | {{ ${results/v2_robustness.json:rolling.models.ae.summary.fixed.fpr_mean} | pct2 }} ({{ ${results/v2_robustness.json:rolling.models.ae.summary.fixed.windows_in_band} }} / 7) | {{ ${results/v2_robustness.json:rolling.models.ae.summary.rolling_legit.fpr_mean} | pct2 }} ({{ ${results/v2_robustness.json:rolling.models.ae.summary.rolling_legit.windows_in_band} }} / 7) | {{ ${results/v2_robustness.json:rolling.models.ae.summary.rolling_legit.pooled_recall} | pct1 }} [{{ ${results/v2_robustness.json:rolling.models.ae.summary.rolling_legit.pooled_recall_ci_wilson.0} | pct1 }}, {{ ${results/v2_robustness.json:rolling.models.ae.summary.rolling_legit.pooled_recall_ci_wilson.1} | pct1 }}] |
-| gradient boosting (`hgb`) | **{{ ${results/v2_robustness.json:rolling.models.hgb.summary.fixed.fpr_mean} | pct2 }}** ({{ ${results/v2_robustness.json:rolling.models.hgb.summary.fixed.windows_in_band} }} / 7) | {{ ${results/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.fpr_mean} | pct2 }} ({{ ${results/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.windows_in_band} }} / 7) | {{ ${results/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.pooled_recall} | pct1 }} [{{ ${results/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.pooled_recall_ci_wilson.0} | pct1 }}, {{ ${results/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.pooled_recall_ci_wilson.1} | pct1 }}] |
-| AE + margin loss (`neg_ae`) | {{ ${results/v2_robustness.json:rolling.models.neg_ae.summary.fixed.fpr_mean} | pct2 }} ({{ ${results/v2_robustness.json:rolling.models.neg_ae.summary.fixed.windows_in_band} }} / 7) | {{ ${results/v2_robustness.json:rolling.models.neg_ae.summary.rolling_legit.fpr_mean} | pct2 }} ({{ ${results/v2_robustness.json:rolling.models.neg_ae.summary.rolling_legit.windows_in_band} }} / 7) | {{ ${results/v2_robustness.json:rolling.models.neg_ae.summary.rolling_legit.pooled_recall} | pct1 }} [{{ ${results/v2_robustness.json:rolling.models.neg_ae.summary.rolling_legit.pooled_recall_ci_wilson.0} | pct1 }}, {{ ${results/v2_robustness.json:rolling.models.neg_ae.summary.rolling_legit.pooled_recall_ci_wilson.1} | pct1 }}] |
+| legit-only AE | {{ ${results/v2/v2_robustness.json:rolling.models.ae.summary.fixed.fpr_mean} | pct2 }} ({{ ${results/v2/v2_robustness.json:rolling.models.ae.summary.fixed.windows_in_band} }} / 7) | {{ ${results/v2/v2_robustness.json:rolling.models.ae.summary.rolling_legit.fpr_mean} | pct2 }} ({{ ${results/v2/v2_robustness.json:rolling.models.ae.summary.rolling_legit.windows_in_band} }} / 7) | {{ ${results/v2/v2_robustness.json:rolling.models.ae.summary.rolling_legit.pooled_recall} | pct1 }} [{{ ${results/v2/v2_robustness.json:rolling.models.ae.summary.rolling_legit.pooled_recall_ci_wilson.0} | pct1 }}, {{ ${results/v2/v2_robustness.json:rolling.models.ae.summary.rolling_legit.pooled_recall_ci_wilson.1} | pct1 }}] |
+| gradient boosting (`hgb`) | **{{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.fixed.fpr_mean} | pct2 }}** ({{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.fixed.windows_in_band} }} / 7) | {{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.fpr_mean} | pct2 }} ({{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.windows_in_band} }} / 7) | {{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.pooled_recall} | pct1 }} [{{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.pooled_recall_ci_wilson.0} | pct1 }}, {{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.pooled_recall_ci_wilson.1} | pct1 }}] |
+| AE + margin loss (`neg_ae`) | {{ ${results/v2/v2_robustness.json:rolling.models.neg_ae.summary.fixed.fpr_mean} | pct2 }} ({{ ${results/v2/v2_robustness.json:rolling.models.neg_ae.summary.fixed.windows_in_band} }} / 7) | {{ ${results/v2/v2_robustness.json:rolling.models.neg_ae.summary.rolling_legit.fpr_mean} | pct2 }} ({{ ${results/v2/v2_robustness.json:rolling.models.neg_ae.summary.rolling_legit.windows_in_band} }} / 7) | {{ ${results/v2/v2_robustness.json:rolling.models.neg_ae.summary.rolling_legit.pooled_recall} | pct1 }} [{{ ${results/v2/v2_robustness.json:rolling.models.neg_ae.summary.rolling_legit.pooled_recall_ci_wilson.0} | pct1 }}, {{ ${results/v2/v2_robustness.json:rolling.models.neg_ae.summary.rolling_legit.pooled_recall_ci_wilson.1} | pct1 }}] |
 
 The fixed threshold is the failure mode, and worst for the supervised model, whose legitimate
 scores drift upward after calibration; the AE drifts the other way (Section 6.6).
@@ -521,7 +521,7 @@ Re-estimating the quantile on the previous window removes the systematic error f
 models. The remaining per-window spread (± 0.3 pp) is what binomial noise on 14 k rows allows
 (standard error 0.08 pp), so "every window inside a 0.2-pp band" is not an attainable target
 and the mean is the right criterion. Trained on the frauds of the first 60 % of traffic, both
-labelled winners catch {{ ${results/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.pooled_recall} | pct1 }}
+labelled winners catch {{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.pooled_recall} | pct1 }}
 of the later frauds – the supervised models did not merely memorise the two-day campaigns –
 with a wide interval.
 
@@ -530,27 +530,27 @@ splits, each split with its own legit-only AE):
 
 | Family | Group | Runs | Recall mean ± std (min – max) | FPR min – max | Every run ≥ 85 % |
 |---|---|---:|---|---|:---:|
-| `hgb` | model seed | {{ ${results/v2_robustness.json:variance.sup_hgb.model_seed.n} }} | {{ ${results/v2_robustness.json:variance.sup_hgb.model_seed.recall_mean} | pct1 }} ± {{ ${results/v2_robustness.json:variance.sup_hgb.model_seed.recall_std} | pp1 }} ({{ ${results/v2_robustness.json:variance.sup_hgb.model_seed.recall_min} | pct1 }} – {{ ${results/v2_robustness.json:variance.sup_hgb.model_seed.recall_max} | pct1 }}) | {{ ${results/v2_robustness.json:variance.sup_hgb.model_seed.fpr_min} | pct2 }} – {{ ${results/v2_robustness.json:variance.sup_hgb.model_seed.fpr_max} | pct2 }} | {{ ${results/v2_robustness.json:variance.sup_hgb.model_seed.all_meet_recall} }} |
-| `hgb` | legit split | {{ ${results/v2_robustness.json:variance.sup_hgb.data_seed.n} }} | {{ ${results/v2_robustness.json:variance.sup_hgb.data_seed.recall_mean} | pct1 }} ± {{ ${results/v2_robustness.json:variance.sup_hgb.data_seed.recall_std} | pp1 }} ({{ ${results/v2_robustness.json:variance.sup_hgb.data_seed.recall_min} | pct1 }} – {{ ${results/v2_robustness.json:variance.sup_hgb.data_seed.recall_max} | pct1 }}) | {{ ${results/v2_robustness.json:variance.sup_hgb.data_seed.fpr_min} | pct2 }} – {{ ${results/v2_robustness.json:variance.sup_hgb.data_seed.fpr_max} | pct2 }} | {{ ${results/v2_robustness.json:variance.sup_hgb.data_seed.all_meet_recall} }} |
-| `neg_ae` | model seed | {{ ${results/v2_robustness.json:variance.sup_neg_ae.model_seed.n} }} | {{ ${results/v2_robustness.json:variance.sup_neg_ae.model_seed.recall_mean} | pct1 }} ± {{ ${results/v2_robustness.json:variance.sup_neg_ae.model_seed.recall_std} | pp1 }} ({{ ${results/v2_robustness.json:variance.sup_neg_ae.model_seed.recall_min} | pct1 }} – {{ ${results/v2_robustness.json:variance.sup_neg_ae.model_seed.recall_max} | pct1 }}) | {{ ${results/v2_robustness.json:variance.sup_neg_ae.model_seed.fpr_min} | pct2 }} – {{ ${results/v2_robustness.json:variance.sup_neg_ae.model_seed.fpr_max} | pct2 }} | {{ ${results/v2_robustness.json:variance.sup_neg_ae.model_seed.all_meet_recall} }} |
-| `neg_ae` | legit split | {{ ${results/v2_robustness.json:variance.sup_neg_ae.data_seed.n} }} | {{ ${results/v2_robustness.json:variance.sup_neg_ae.data_seed.recall_mean} | pct1 }} ± {{ ${results/v2_robustness.json:variance.sup_neg_ae.data_seed.recall_std} | pp1 }} ({{ ${results/v2_robustness.json:variance.sup_neg_ae.data_seed.recall_min} | pct1 }} – {{ ${results/v2_robustness.json:variance.sup_neg_ae.data_seed.recall_max} | pct1 }}) | {{ ${results/v2_robustness.json:variance.sup_neg_ae.data_seed.fpr_min} | pct2 }} – {{ ${results/v2_robustness.json:variance.sup_neg_ae.data_seed.fpr_max} | pct2 }} | {{ ${results/v2_robustness.json:variance.sup_neg_ae.data_seed.all_meet_recall} }} |
+| `hgb` | model seed | {{ ${results/v2/v2_robustness.json:variance.sup_hgb.model_seed.n} }} | {{ ${results/v2/v2_robustness.json:variance.sup_hgb.model_seed.recall_mean} | pct1 }} ± {{ ${results/v2/v2_robustness.json:variance.sup_hgb.model_seed.recall_std} | pp1 }} ({{ ${results/v2/v2_robustness.json:variance.sup_hgb.model_seed.recall_min} | pct1 }} – {{ ${results/v2/v2_robustness.json:variance.sup_hgb.model_seed.recall_max} | pct1 }}) | {{ ${results/v2/v2_robustness.json:variance.sup_hgb.model_seed.fpr_min} | pct2 }} – {{ ${results/v2/v2_robustness.json:variance.sup_hgb.model_seed.fpr_max} | pct2 }} | {{ ${results/v2/v2_robustness.json:variance.sup_hgb.model_seed.all_meet_recall} }} |
+| `hgb` | legit split | {{ ${results/v2/v2_robustness.json:variance.sup_hgb.data_seed.n} }} | {{ ${results/v2/v2_robustness.json:variance.sup_hgb.data_seed.recall_mean} | pct1 }} ± {{ ${results/v2/v2_robustness.json:variance.sup_hgb.data_seed.recall_std} | pp1 }} ({{ ${results/v2/v2_robustness.json:variance.sup_hgb.data_seed.recall_min} | pct1 }} – {{ ${results/v2/v2_robustness.json:variance.sup_hgb.data_seed.recall_max} | pct1 }}) | {{ ${results/v2/v2_robustness.json:variance.sup_hgb.data_seed.fpr_min} | pct2 }} – {{ ${results/v2/v2_robustness.json:variance.sup_hgb.data_seed.fpr_max} | pct2 }} | {{ ${results/v2/v2_robustness.json:variance.sup_hgb.data_seed.all_meet_recall} }} |
+| `neg_ae` | model seed | {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.model_seed.n} }} | {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.model_seed.recall_mean} | pct1 }} ± {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.model_seed.recall_std} | pp1 }} ({{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.model_seed.recall_min} | pct1 }} – {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.model_seed.recall_max} | pct1 }}) | {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.model_seed.fpr_min} | pct2 }} – {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.model_seed.fpr_max} | pct2 }} | {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.model_seed.all_meet_recall} }} |
+| `neg_ae` | legit split | {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.data_seed.n} }} | {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.data_seed.recall_mean} | pct1 }} ± {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.data_seed.recall_std} | pp1 }} ({{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.data_seed.recall_min} | pct1 }} – {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.data_seed.recall_max} | pct1 }}) | {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.data_seed.fpr_min} | pct2 }} – {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.data_seed.fpr_max} | pct2 }} | {{ ${results/v2/v2_robustness.json:variance.sup_neg_ae.data_seed.all_meet_recall} }} |
 
 Gradient boosting without early stopping or subsampling is deterministic, so its model-seed
 spread is zero by construction; the split-to-split spread of both winners is far inside the
 Wilson half-width, and every run clears the criterion.
 
-**Evasion probe** (Figure 15). For each of the {{ ${results/v2_robustness.json:evasion.n_detected} }} test frauds the
+**Evasion probe** (Figure 15). For each of the {{ ${results/v2/v2_robustness.json:evasion.n_detected} }} test frauds the
 legit-only AE detects, projected gradient descent [10] on the input minimises the score inside
 an L2 ball of radius ε in standardised feature units (white-box, two starts, best iterate; no
 feasibility constraints). Within ε = 1 – about one standard deviation of a single feature –
-{{ ${results/v2_robustness.json:evasion.per_budget.5.evaded_fraction} | pct1 }} of the detected frauds cross below the
-threshold, within ε = 4 {{ ${results/v2_robustness.json:evasion.per_budget.9.evaded_fraction} | pct1 }}, within
-ε = 8 {{ ${results/v2_robustness.json:evasion.per_budget.11.evaded_fraction} | pct1 }}; the median minimal budget is
-**{{ ${results/v2_robustness.json:evasion.median_minimal_budget} | f0 }}** against a median L2 norm of
-{{ ${results/v2_robustness.json:evasion.fraud_l2_norm_median} | f1 }} for a detected fraud, and
-{{ ${results/v2_robustness.json:evasion.never_evaded} }} frauds are not evaded within ε = 24. The perturbation moves
-{{ ${results/v2_robustness.json:evasion.movement.features.0} }}, {{ ${results/v2_robustness.json:evasion.movement.features.1} }} and
-{{ ${results/v2_robustness.json:evasion.movement.features.2} }} most – the components that separate frauds in the
+{{ ${results/v2/v2_robustness.json:evasion.per_budget.5.evaded_fraction} | pct1 }} of the detected frauds cross below the
+threshold, within ε = 4 {{ ${results/v2/v2_robustness.json:evasion.per_budget.9.evaded_fraction} | pct1 }}, within
+ε = 8 {{ ${results/v2/v2_robustness.json:evasion.per_budget.11.evaded_fraction} | pct1 }}; the median minimal budget is
+**{{ ${results/v2/v2_robustness.json:evasion.median_minimal_budget} | f0 }}** against a median L2 norm of
+{{ ${results/v2/v2_robustness.json:evasion.fraud_l2_norm_median} | f1 }} for a detected fraud, and
+{{ ${results/v2/v2_robustness.json:evasion.never_evaded} }} frauds are not evaded within ε = 24. The perturbation moves
+{{ ${results/v2/v2_robustness.json:evasion.movement.features.0} }}, {{ ${results/v2/v2_robustness.json:evasion.movement.features.1} }} and
+{{ ${results/v2/v2_robustness.json:evasion.movement.features.2} }} most – the components that separate frauds in the
 first place (Section 6.7). An attacker with the gradients therefore has to move a typical fraud
 more than half of the way to the mean legitimate transaction; since `V1..V28` are PCA
 components of undisclosed fields, the cost in the real feature space is higher still.
@@ -594,8 +594,8 @@ frauds pooled. We report it as a finding rather than re-splitting until the gap 
 **Against the literature.** Published reconstruction-error autoencoders on this dataset reach
 recall of roughly 0.80–0.90 at about 1 % FPR under random splits with all frauds in the test
 set, pooled thresholds and without duplicate removal. Our setting is stricter on each point;
-the literature-protocol row of Section 6.8 ({{ ${runs/ae_literature:at_threshold.recall} | pct1 }}
-on {{ ${runs/ae_literature:n_fraud} }} frauds) reproduces the lower end of that band and shows
+the literature-protocol row of Section 6.8 ({{ ${runs/ae/ae_literature:at_threshold.recall} | pct1 }}
+on {{ ${runs/ae/ae_literature:n_fraud} }} frauds) reproduces the lower end of that band and shows
 where the difference comes from (duplicated frauds, a lower FPR).
 
 ## 8. Limitations and threat-model discussion
@@ -607,61 +607,61 @@ where the difference comes from (duplicated frauds, a lower FPR).
   merchant, country, channel or account identifier is available, so velocity and limit-based
   features cannot be built and the results do not transfer directly to a bank's raw data.
 * **Two days of data, one geography.** Section 6.11 measures the drift: a fixed legit-quantile
-  threshold runs the supervised winner at {{ ${results/v2_robustness.json:rolling.models.hgb.summary.fixed.fpr_mean} | pct2 }}
+  threshold runs the supervised winner at {{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.fixed.fpr_mean} | pct2 }}
   FPR within the second day; rolling re-estimation on the previous window restores the mean
   but cannot remove the ± 0.3 pp sampling spread of 14 k-row windows. Seasonal effects and the
   stability of the supervised models beyond the two recorded days are outside what this dataset
-  can show; the labelled winners were checked on {{ ${results/v2_robustness.json:rolling.models.hgb.summary.fixed.n_fraud} }}
+  can show; the labelled winners were checked on {{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.fixed.n_fraud} }}
   later frauds only.
 * **Adversarial evasion – measured.** The AE is differentiable, and Section 6.11 gives the
-  white-box cost: a median L2 budget of {{ ${results/v2_robustness.json:evasion.median_minimal_budget} | f0 }}
-  standardised units per detected fraud, {{ ${results/v2_robustness.json:evasion.per_budget.5.evaded_fraction} | pct1 }}
+  white-box cost: a median L2 budget of {{ ${results/v2/v2_robustness.json:evasion.median_minimal_budget} | f0 }}
+  standardised units per detected fraud, {{ ${results/v2/v2_robustness.json:evasion.per_budget.5.evaded_fraction} | pct1 }}
   of them within one unit. The probe is an upper bound on attacker power (full gradient access,
   PCA components set directly, no feasibility constraints); the gradient-boosting winner is not
   differentiable and was not probed. Hardening (score randomisation, ensembles, rate-limited
   scoring, retraining) is discussed in the literature and not implemented here.
 * **Label noise and base rate.** The dataset labels are themselves the output of a fraud
-  process; the base rate ({{ ${data/processed/data_report.json:class_balance.fraud_rate} | pct3 }})
+  process; the base rate ({{ ${data/processed/base/data_report.json:class_balance.fraud_rate} | pct3 }})
   means that even at the criterion three of four alarms would be false, which bounds the
   operational value of any detector at this operating point.
-* **Statistical power.** {{ ${runs/ae_base:n_fraud} }} test frauds give ±5-point intervals;
+* **Statistical power.** {{ ${runs/ae/ae_base:n_fraud} }} test frauds give ±5-point intervals;
   differences smaller than that between variants are not resolvable here.
 
 ## 9. Conclusions
 
 1. A 1 836-parameter autoencoder trained only on legitimate transactions, with a threshold set
-   on legitimate validation data, detects **{{ ${runs/ae_base:at_threshold.recall} | pct1 }}** of
-   the v1 test frauds and **{{ ${runs/ae_pooled:at_threshold.recall} | pct1 }}**
-   ({{ ${runs/ae_pooled:at_threshold.recall_ci_wilson.0} | pct1 }} – {{ ${runs/ae_pooled:at_threshold.recall_ci_wilson.1} | pct1 }})
-   of all {{ ${runs/ae_pooled:n_fraud} }} frauds at an FPR below 1 %. The FPR criterion is met;
-   the 85 % recall criterion is **{{ ${runs/ae_pooled:criterion.meets_recall} | verdict }}** in
+   on legitimate validation data, detects **{{ ${runs/ae/ae_base:at_threshold.recall} | pct1 }}** of
+   the v1 test frauds and **{{ ${runs/ae/ae_pooled:at_threshold.recall} | pct1 }}**
+   ({{ ${runs/ae/ae_pooled:at_threshold.recall_ci_wilson.0} | pct1 }} – {{ ${runs/ae/ae_pooled:at_threshold.recall_ci_wilson.1} | pct1 }})
+   of all {{ ${runs/ae/ae_pooled:n_fraud} }} frauds at an FPR below 1 %. The FPR criterion is met;
+   the 85 % recall criterion is **{{ ${runs/ae/ae_pooled:criterion.meets_recall} | verdict }}** in
    the legit-only setting, and the interval excludes it.
 2. The shortfall is a ceiling of the legit-only approach, not of this model: v1 variants, more
    training data, a VAE, latent-density scores and hour-segmented thresholds all stay at
-   ≈ 80–82 %. The {{ ${runs/ae_pooled/diagnostics.json:n_missed} }} missed frauds lie on the
+   ≈ 80–82 %. The {{ ${runs/ae/ae_pooled/diagnostics.json:n_missed} }} missed frauds lie on the
    legitimate manifold and no unsupervised ensemble reaches 85 %
-   (union {{ ${runs/ae_pooled/diagnostics.json:fusion.union_own.recall} | pct1 }} at
-   {{ ${runs/ae_pooled/diagnostics.json:fusion.union_own.fpr} | pct2 }} FPR).
+   (union {{ ${runs/ae/ae_pooled/diagnostics.json:fusion.union_own.recall} | pct1 }} at
+   {{ ${runs/ae/ae_pooled/diagnostics.json:fusion.union_own.fpr} | pct2 }} FPR).
 3. The autoencoder is nonetheless the best unsupervised detector in the study by a wide margin:
-   +{{ ${runs/ae_pooled:at_threshold.recall} - ${runs/baseline_pca_k15_pooled:at_threshold.recall} | pp1 }}
+   +{{ ${runs/ae/ae_pooled:at_threshold.recall} - ${runs/baselines/baseline_pca_k15_pooled:at_threshold.recall} | pp1 }}
    over the best PCA baseline and
-   +{{ ${runs/ae_pooled:at_threshold.recall} - ${runs/baseline_iforest_pooled:at_threshold.recall} | pp1 }}
+   +{{ ${runs/ae/ae_pooled:at_threshold.recall} - ${runs/baselines/baseline_iforest_pooled:at_threshold.recall} | pp1 }}
    over the Isolation Forest at the same FPR on 473 frauds, and ahead on the temporal split.
 4. **With labels the criterion is met.** Evaluated out-of-fold over all 473 frauds with
    legit-only thresholds, gradient boosting reaches
-   **{{ ${runs/sup_hgb:at_threshold.recall} | pct1 }}** ({{ ${runs/sup_hgb:at_threshold.recall_ci_wilson.0} | pct1 }} – {{ ${runs/sup_hgb:at_threshold.recall_ci_wilson.1} | pct1 }})
+   **{{ ${runs/supervised/sup_hgb:at_threshold.recall} | pct1 }}** ({{ ${runs/supervised/sup_hgb:at_threshold.recall_ci_wilson.0} | pct1 }} – {{ ${runs/supervised/sup_hgb:at_threshold.recall_ci_wilson.1} | pct1 }})
    and the autoencoder fine-tuned with a margin loss
-   **{{ ${runs/sup_neg_ae:at_threshold.recall} | pct1 }}**; about 50 labelled frauds per fold
+   **{{ ${runs/supervised/sup_neg_ae:at_threshold.recall} | pct1 }}**; about 50 labelled frauds per fold
    suffice for a tree model. The AE as an extra feature adds nothing measurable
-   ({{ ${runs/sup_hybrid_hgb:at_threshold.recall} - ${runs/sup_hgb:at_threshold.recall} | pp1 }}).
+   ({{ ${runs/supervised/sup_hybrid_hgb:at_threshold.recall} - ${runs/supervised/sup_hgb:at_threshold.recall} | pp1 }}).
 5. A fixed legit-quantile threshold does not survive two days of traffic (the supervised
-   winner would run at {{ ${results/v2_robustness.json:rolling.models.hgb.summary.fixed.fpr_mean} | pct2 }}
+   winner would run at {{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.fixed.fpr_mean} | pct2 }}
    FPR); re-estimating the quantile on a rolling window of recent legitimate traffic is part of
    the detector, not an operational detail. Both labelled winners hold
-   {{ ${results/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.pooled_recall} | pct1 }}
+   {{ ${results/v2/v2_robustness.json:rolling.models.hgb.summary.rolling_legit.pooled_recall} | pct1 }}
    recall on later frauds and ≥ 85 % across model seeds and legitimate splits.
 6. Evading the legit-only AE costs a white-box attacker a median L2 budget of
-   {{ ${results/v2_robustness.json:evasion.median_minimal_budget} | f0 }} standardised units, more
+   {{ ${results/v2/v2_robustness.json:evasion.median_minimal_budget} | f0 }} standardised units, more
    than half of a fraud's distance to the mean legitimate transaction, moved along the very
    features that make frauds detectable.
 7. Recommendation: deploy the supervised classifier for recall on known fraud patterns together
@@ -677,23 +677,23 @@ hour more:
 
 ```bash
 uv sync --group dev
-uv run fraud-ae all --config configs/base.toml --run runs/ae_base   # phases 1–4
-scripts/run_ablations.sh                                           # all v1 variants, baselines, comparison
-scripts/run_v2_protocol.sh                                         # 6.8: pooled protocol, data seeds, diagnosis (≈ 5 min)
-scripts/run_v2_unsupervised.sh                                     # 6.9: legit-only candidates, pre-registered pick (≈ 8 min)
-scripts/run_v2_supervised.sh                                       # 6.10: eight labelled methods, few-label curve (≈ 25 min)
-scripts/run_v2_robustness.sh                                       # 6.11: variance runs, rolling threshold, evasion (≈ 12 min)
+uv run fraud-ae all --config configs/base.toml --run runs/ae/ae_base   # phases 1–4
+scripts/ablations/run_ablations.sh                                           # all v1 variants, baselines, comparison
+scripts/v2/run_v2_protocol.sh                                         # 6.8: pooled protocol, data seeds, diagnosis (≈ 5 min)
+scripts/v2/run_v2_unsupervised.sh                                     # 6.9: legit-only candidates, pre-registered pick (≈ 8 min)
+scripts/v2/run_v2_supervised.sh                                       # 6.10: eight labelled methods, few-label curve (≈ 25 min)
+scripts/v2/run_v2_robustness.sh                                       # 6.11: variance runs, rolling threshold, evasion (≈ 12 min)
 uv run fraud-ae report && scripts/check.sh                         # render this report; format, lint, tests
 ```
 
-Artifact map: `data/processed*/data_report.json` (Section 2), `runs/<run>/train_summary.json`
+Artifact map: `data/processed/*/data_report.json` (Section 2), `runs/<run>/train_summary.json`
 (Section 3), `runs/<run>/threshold.json` (Section 4, validation columns),
-`runs/<run>/metrics.json` (Sections 5–6), `results/comparison.md` (all 21 v1 runs in one table),
-`runs/ae_pooled/diagnostics.json` (Section 6.8), `results/v2_{protocol,unsupervised,supervised,few_label}.md`
-and `runs/sup_<method>/{folds.json,few_label.json}` (Sections 6.9–6.10),
-`results/v2_robustness.json` (Section 6.11).
+`runs/<run>/metrics.json` (Sections 5–6), `results/v1/comparison.md` (all 21 v1 runs in one table),
+`runs/ae/ae_pooled/diagnostics.json` (Section 6.8), `results/v2/v2_{protocol,unsupervised,supervised,few_label}.md`
+and `runs/supervised/sup_<method>/{folds.json,few_label.json}` (Sections 6.9–6.10),
+`results/v2/v2_robustness.json` (Section 6.11).
 The prompt log of the AI-assisted development is in `report/prompt_log.md`; design decisions
-are recorded in `ARCHITECTURE.md`.
+are recorded in `docs/en/ARCHITECTURE.md`.
 
 ## 11. References
 

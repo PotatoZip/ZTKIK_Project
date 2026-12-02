@@ -6,9 +6,14 @@ import math
 import numpy as np
 import pytest
 
-from fraud_ae import evaluate as ev
 from fraud_ae.config import EvalConfig
-from fraud_ae.plots import per_feature_residuals, recall_vs_fpr, roc_pr_curves, threshold_sweep
+from fraud_ae.evaluation import evaluate as ev
+from fraud_ae.reporting.plots import (
+    per_feature_residuals,
+    recall_vs_fpr,
+    roc_pr_curves,
+    threshold_sweep,
+)
 
 CFG = EvalConfig(
     fpr_grid=(0.001, 0.01, 0.05), target_recall=0.85, target_fpr=0.01, bootstrap_samples=200
@@ -171,9 +176,9 @@ def test_per_feature_summary_ranks_shifted_feature_first():
 def test_trained_model_meets_target_on_synthetic_split(synthetic_splits, tmp_path):
     """End-to-end on the synthetic frame: train → score → val threshold → test verdict."""
     from fraud_ae.config import Config, ScoreConfig, ThresholdConfig, TrainConfig
-    from fraud_ae.scoring import calibrate, residuals, score
-    from fraud_ae.threshold import choose_threshold
-    from fraud_ae.train import train
+    from fraud_ae.models.train import train
+    from fraud_ae.scoring.scoring import calibrate, residuals, score
+    from fraud_ae.scoring.threshold import choose_threshold
 
     sp = synthetic_splits
     cfg = Config(train=TrainConfig(epochs=30, patience=5, seed=0))

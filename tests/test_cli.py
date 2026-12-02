@@ -42,11 +42,11 @@ def test_prepare_synthetic_end_to_end(tmp_path, monkeypatch, project_root, capsy
     assert main(["prepare", "--config", "configs/base.toml", "--synthetic"]) == 0
     out = capsys.readouterr().out
     assert "| train |" in out and "sha256(" in out
-    processed = tmp_path / "data" / "processed_synthetic"
+    processed = tmp_path / "data" / "processed" / "base_synthetic"
     assert (processed / "splits.npz").exists()
     assert (processed / "data_report.json").exists()
     assert (processed / "figures" / "eda_class_ratio.png").exists()
-    assert not (tmp_path / "data" / "processed").exists()  # real artifacts untouched
+    assert not (tmp_path / "data" / "processed" / "base").exists()  # real artifacts untouched
 
 
 def test_prepare_missing_data_exits_with_code_1(tmp_path, monkeypatch, project_root, capsys):
@@ -245,7 +245,7 @@ def test_baselines_and_compare_synthetic_end_to_end(tmp_path, monkeypatch, proje
     assert main(["baselines", "--config", "configs/base.toml", "--synthetic"]) == 0
     out = capsys.readouterr().out
     assert "baseline_pca_k5_synthetic: PCA k=5" in out and "baseline_iforest_synthetic" in out
-    runs = tmp_path / "runs"
+    runs = tmp_path / "runs" / "baselines"
     for name in ("baseline_pca_k5", "baseline_pca_k10", "baseline_pca_k15", "baseline_iforest"):
         assert (runs / f"{name}_synthetic" / "metrics.json").exists()
     # default compare excludes synthetic runs → no metrics → exit 1
@@ -273,9 +273,12 @@ def test_baselines_and_compare_synthetic_end_to_end(tmp_path, monkeypatch, proje
 
 
 def _copy_configs(tmp_path, project_root, *names):
-    (tmp_path / "configs").mkdir()
+    """Copy configs into ``tmp_path/configs`` keeping their subfolder (configs/v2/…)."""
     for name in names:
-        shutil.copy(project_root / "configs" / name, tmp_path / "configs" / name)
+        src = next((project_root / "configs").rglob(name))
+        dst = tmp_path / "configs" / src.relative_to(project_root / "configs")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(src, dst)
 
 
 def test_help_lists_diagnose_and_data_seed(capsys):
@@ -296,9 +299,9 @@ def test_data_seed_is_recorded_and_followed_by_threshold_and_evaluate(
     assert (
         main(["prepare", "--config", "configs/base.toml", "--synthetic", "--data-seed", "1"]) == 0
     )
-    processed = tmp_path / "data" / "processed_dseed1_synthetic"
+    processed = tmp_path / "data" / "processed" / "base_dseed1_synthetic"
     assert (processed / "splits.npz").exists() and (processed / "figures").exists()
-    assert not (tmp_path / "data" / "processed_synthetic").exists()
+    assert not (tmp_path / "data" / "processed" / "base_synthetic").exists()
     assert not (tmp_path / "report").exists()  # EDA figures of a re-drawn split stay local
     import json
 
@@ -324,7 +327,7 @@ def test_data_seed_is_recorded_and_followed_by_threshold_and_evaluate(
     from fraud_ae.config import load_config
 
     snap = load_config(tmp_path / "runs" / "t" / "config.toml")
-    assert snap.data.seed == 1 and snap.data.processed_dir == "data/processed_dseed1"
+    assert snap.data.seed == 1 and snap.data.processed_dir == "data/processed/base_dseed1"
     assert snap.train.seed == 42
     # threshold / evaluate need no --data-seed: they read the snapshot
     assert main(["threshold", "--run", "runs/t", "--synthetic"]) == 0
@@ -339,7 +342,7 @@ def test_two_data_seeds_give_different_legit_splits_same_frauds(
     monkeypatch.chdir(tmp_path)
     import numpy as np
 
-    from fraud_ae.data import load_splits
+    from fraud_ae.dataset.data import load_splits
 
     splits = {}
     for s in (0, 1):
@@ -348,7 +351,7 @@ def test_two_data_seeds_give_different_legit_splits_same_frauds(
                 [
                     "prepare",
                     "--config",
-                    "configs/v2_pooled.toml",
+                    "configs/v2/v2_pooled.toml",
                     "--synthetic",
                     "--data-seed",
                     str(s),
@@ -356,7 +359,7 @@ def test_two_data_seeds_give_different_legit_splits_same_frauds(
             )
             == 0
         )
-        splits[s] = load_splits(tmp_path / "data" / f"processed_pooled_dseed{s}_synthetic")
+        splits[s] = load_splits(tmp_path / "data" / "processed" / f"pooled_dseed{s}_synthetic")
     assert not np.array_equal(splits[0].idx_train, splits[1].idx_train)
     for s in (0, 1):
         assert splits[s].y_val.sum() == 0 and splits[s].y_test.sum() == 40
@@ -369,7 +372,8 @@ def test_pooled_protocol_end_to_end_synthetic(tmp_path, monkeypatch, project_roo
     _copy_configs(tmp_path, project_root, "v2_pooled.toml")
     monkeypatch.chdir(tmp_path)
     assert (
-        main(["all", "--config", "configs/v2_pooled.toml", "--run", "runs/p", "--synthetic"]) == 0
+        main(["all", "--config", "configs/v2/v2_pooled.toml", "--run", "runs/p", "--synthetic"])
+        == 0
     )
     out = capsys.readouterr().out
     assert "| val | 400 | 0 |" in out and "val recall: n/a (0 frauds)" in out
@@ -384,10 +388,10 @@ def test_pooled_protocol_end_to_end_synthetic(tmp_path, monkeypatch, project_roo
 def test_baselines_suffix_and_data_seed_name_runs(tmp_path, monkeypatch, project_root, capsys):
     _copy_configs(tmp_path, project_root, "v2_pooled.toml")
     monkeypatch.chdir(tmp_path)
-    cfg = ["--config", "configs/v2_pooled.toml", "--synthetic"]
+    cfg = ["--config", "configs/v2/v2_pooled.toml", "--synthetic"]
     assert main(["prepare", *cfg, "--data-seed", "2"]) == 0
     assert main(["baselines", *cfg, "--suffix", "_pooled", "--data-seed", "2"]) == 0
-    runs = tmp_path / "runs"
+    runs = tmp_path / "runs" / "baselines"
     assert (runs / "baseline_pca_k5_pooled_dseed2_synthetic" / "metrics.json").exists()
     assert (runs / "baseline_iforest_pooled_dseed2_synthetic" / "threshold.json").exists()
     assert not (runs / "baseline_pca_k5_synthetic").exists()
@@ -418,7 +422,7 @@ def test_baselines_suffix_and_data_seed_name_runs(tmp_path, monkeypatch, project
 def test_hour_segmented_threshold_end_to_end(tmp_path, monkeypatch, project_root, capsys):
     _copy_configs(tmp_path, project_root, "v2_unsup_by_hour.toml")
     monkeypatch.chdir(tmp_path)
-    args = ["--config", "configs/v2_unsup_by_hour.toml", "--run", "runs/h", "--synthetic"]
+    args = ["--config", "configs/v2/v2_unsup_by_hour.toml", "--run", "runs/h", "--synthetic"]
     assert main(["all", *args]) == 0
     out = capsys.readouterr().out
     assert "hour segments: night 0–6 h" in out and "threshold: 1 " in out
@@ -448,9 +452,9 @@ def test_vae_and_latent_scores_end_to_end(tmp_path, monkeypatch, project_root, c
     monkeypatch.chdir(tmp_path)
     import json
 
-    assert main(["prepare", "--config", "configs/v2_unsup_vae.toml", "--synthetic"]) == 0
+    assert main(["prepare", "--config", "configs/v2/v2_unsup_vae.toml", "--synthetic"]) == 0
     for cfg, run in (("v2_unsup_vae", "v"), ("v2_unsup_latent_gmm4", "g")):
-        c = ["--config", f"configs/{cfg}.toml", "--run", f"runs/{run}", "--synthetic"]
+        c = ["--config", f"configs/v2/{cfg}.toml", "--run", f"runs/{run}", "--synthetic"]
         assert main(["train", *c, "--epochs", "15"]) == 0
         assert main(["threshold", "--run", f"runs/{run}", "--synthetic"]) == 0
         assert main(["evaluate", "--run", f"runs/{run}", "--synthetic"]) == 0

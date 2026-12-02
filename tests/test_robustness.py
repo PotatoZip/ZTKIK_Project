@@ -6,11 +6,11 @@ import shutil
 import numpy as np
 import pytest
 
-from fraud_ae import robustness as rb
 from fraud_ae.cli import main
 from fraud_ae.config import Config, DataConfig, TrainConfig
-from fraud_ae.data import load_report, prepare
-from fraud_ae.synthetic import make_synthetic_frame
+from fraud_ae.dataset.data import load_report, prepare
+from fraud_ae.dataset.synthetic import make_synthetic_frame
+from fraud_ae.evaluation import robustness as rb
 
 
 def test_window_ids_equal_legit_counts_and_frauds_follow_time():
@@ -71,12 +71,16 @@ def _fake_run(d, recall, fpr):
 
 def test_variance_groups_and_summary(tmp_path):
     runs = tmp_path / "runs"
-    _fake_run(runs / "sup_hgb", 0.89, 0.009)
-    _fake_run(runs / "sup_hgb_seed0", 0.88, 0.0091)
-    _fake_run(runs / "sup_hgb_seed1", 0.90, 0.0089)
-    _fake_run(runs / "sup_hgb_dseed0", 0.87, 0.0095)
-    _fake_run(runs / "sup_hgb_under", 0.5, 0.009)  # another family, must not be picked up
-    _fake_run(runs / "sup_hgb_seed7_synthetic", 0.1, 0.01)  # synthetic twin, different suffix
+    _fake_run(runs / "supervised" / "sup_hgb", 0.89, 0.009)
+    _fake_run(runs / "supervised" / "sup_hgb_seed0", 0.88, 0.0091)
+    _fake_run(runs / "supervised" / "sup_hgb_seed1", 0.90, 0.0089)
+    _fake_run(runs / "supervised" / "sup_hgb_dseed0", 0.87, 0.0095)
+    _fake_run(
+        runs / "supervised" / "sup_hgb_under", 0.5, 0.009
+    )  # another family, must not be picked up
+    _fake_run(
+        runs / "supervised" / "sup_hgb_seed7_synthetic", 0.1, 0.01
+    )  # synthetic twin, different suffix
     g = rb.variance_groups(runs, "sup_hgb")
     assert [r["seed"] for r in g["model_seed"]] == ["base", 0, 1]
     assert [r["seed"] for r in g["data_seed"]] == ["base", 0]
@@ -91,7 +95,7 @@ def test_variance_groups_and_summary(tmp_path):
 
 @pytest.fixture(scope="module")
 def pooled_ae(tmp_path_factory):
-    from fraud_ae.train import train
+    from fraud_ae.models.train import train
 
     root = tmp_path_factory.mktemp("rob")
     raw = root / "data" / "raw" / "creditcard.csv"
@@ -105,7 +109,7 @@ def pooled_ae(tmp_path_factory):
 def test_evasion_probe_is_monotone_in_the_budget(pooled_ae):
     import torch
 
-    from fraud_ae.train import mse_per_sample
+    from fraud_ae.models.train import mse_per_sample
 
     splits, ae = pooled_ae
     s = mse_per_sample(ae, torch.as_tensor(splits.X_test)).numpy()
@@ -153,7 +157,7 @@ def test_temporal_frame_recovers_train_window_frauds(tmp_path):
     raw = tmp_path / "data" / "raw" / "creditcard.csv"
     raw.parent.mkdir(parents=True)
     make_synthetic_frame(n_legit=2000, n_fraud=40, n_duplicates=10, seed=0).to_csv(raw, index=False)
-    cfg = DataConfig(zip_path="", split="temporal", processed_dir="data/processed_temporal")
+    cfg = DataConfig(zip_path="", split="temporal", processed_dir="data/processed/temporal")
     splits, report = prepare(cfg, tmp_path)
     fr = rb.temporal_frame(tmp_path / cfg.processed_dir, tmp_path)
     assert len(fr.X_train_fraud) == report["rows"]["frauds_dropped_train_window"] > 0
@@ -166,24 +170,26 @@ def test_temporal_frame_recovers_train_window_frauds(tmp_path):
         np.sort(fr.X_eval[:, 0]), np.sort(np.r_[splits.X_val[:, 0], splits.X_test[:, 0]]), atol=1e-6
     )
     with pytest.raises(ValueError):
-        prepare(DataConfig(zip_path="", processed_dir="data/processed_random"), tmp_path)
-        rb.temporal_frame(tmp_path / "data" / "processed_random", tmp_path)
+        prepare(DataConfig(zip_path="", processed_dir="data/processed/random"), tmp_path)
+        rb.temporal_frame(tmp_path / "data" / "processed" / "random", tmp_path)
     assert load_report(tmp_path / cfg.processed_dir)["split_strategy"] == "temporal"
 
 
 def test_robustness_cli_end_to_end(tmp_path, monkeypatch, project_root, capsys):
-    (tmp_path / "configs").mkdir()
     for name in ("v2_pooled.toml", "v2_supervised.toml", "ablation_temporal.toml"):
-        shutil.copy(project_root / "configs" / name, tmp_path / "configs" / name)
+        src = next((project_root / "configs").rglob(name))
+        dst = tmp_path / "configs" / src.relative_to(project_root / "configs")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(src, dst)
     monkeypatch.chdir(tmp_path)
     assert (
         main(
             [
                 "all",
                 "--config",
-                "configs/ablation_temporal.toml",
+                "configs/ablations/ablation_temporal.toml",
                 "--run",
-                "runs/ae_temporal",
+                "runs/ae/ae_temporal",
                 "--synthetic",
             ]
         )
@@ -191,14 +197,21 @@ def test_robustness_cli_end_to_end(tmp_path, monkeypatch, project_root, capsys):
     )
     assert (
         main(
-            ["all", "--config", "configs/v2_pooled.toml", "--run", "runs/ae_pooled", "--synthetic"]
+            [
+                "all",
+                "--config",
+                "configs/v2/v2_pooled.toml",
+                "--run",
+                "runs/ae/ae_pooled",
+                "--synthetic",
+            ]
         )
         == 0
     )
     sup = [
         "supervised",
         "--config",
-        "configs/v2_supervised.toml",
+        "configs/v2/v2_supervised.toml",
         "--synthetic",
         "--methods",
         "hgb",
@@ -207,7 +220,9 @@ def test_robustness_cli_end_to_end(tmp_path, monkeypatch, project_root, capsys):
     assert main(sup) == 0
     assert main([*sup, "--seed", "1", "--suffix", "_seed1"]) == 0
     snap = json.loads(
-        (tmp_path / "runs" / "sup_hgb_seed1_synthetic" / "train_summary.json").read_text()
+        (
+            tmp_path / "runs" / "supervised" / "sup_hgb_seed1_synthetic" / "train_summary.json"
+        ).read_text()
     )
     assert snap["seed"] == 1
     capsys.readouterr()
@@ -215,7 +230,7 @@ def test_robustness_cli_end_to_end(tmp_path, monkeypatch, project_root, capsys):
         [
             "robustness",
             "--config",
-            "configs/v2_supervised.toml",
+            "configs/v2/v2_supervised.toml",
             "--synthetic",
             "--variance-runs",
             "sup_hgb",

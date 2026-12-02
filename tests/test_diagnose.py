@@ -6,9 +6,9 @@ import shutil
 import numpy as np
 import pytest
 
-from fraud_ae import diagnose as dg
 from fraud_ae.cli import main
-from fraud_ae.evaluate import recall_at_fpr
+from fraud_ae.evaluation import diagnose as dg
+from fraud_ae.evaluation.evaluate import recall_at_fpr
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ def test_group_profile_and_top_features(toy):
 
     import pandas as pd
 
-    from fraud_ae.data import V_COLUMNS
+    from fraud_ae.dataset.data import V_COLUMNS
 
     raw = pd.DataFrame(np.random.default_rng(1).normal(size=(len(y), 28)), columns=V_COLUMNS)
     raw["Amount"] = amount
@@ -96,16 +96,18 @@ def test_fusion_bounds_are_upper_bounds(toy):
 
 
 def _project(tmp_path, project_root):
-    (tmp_path / "configs").mkdir()
     for name in ("base.toml", "v2_pooled.toml"):
-        shutil.copy(project_root / "configs" / name, tmp_path / "configs" / name)
+        src = next((project_root / "configs").rglob(name))
+        dst = tmp_path / "configs" / src.relative_to(project_root / "configs")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(src, dst)
 
 
 def test_diagnose_cli_end_to_end(tmp_path, monkeypatch, project_root, capsys):
     _project(tmp_path, project_root)
     monkeypatch.chdir(tmp_path)
-    assert main(["prepare", "--config", "configs/v2_pooled.toml", "--synthetic"]) == 0
-    args = ["--config", "configs/v2_pooled.toml", "--synthetic"]
+    assert main(["prepare", "--config", "configs/v2/v2_pooled.toml", "--synthetic"]) == 0
+    args = ["--config", "configs/v2/v2_pooled.toml", "--synthetic"]
     assert main(["train", *args, "--run", "runs/ae", "--epochs", "5"]) == 0
     assert main(["threshold", "--run", "runs/ae", "--synthetic"]) == 0
     assert main(["evaluate", "--run", "runs/ae", "--synthetic"]) == 0
@@ -117,8 +119,8 @@ def test_diagnose_cli_end_to_end(tmp_path, monkeypatch, project_root, capsys):
             "--run",
             "runs/ae",
             "--against",
-            "runs/baseline_pca_k5_pooled_synthetic",
-            "runs/baseline_iforest_pooled_synthetic",
+            "runs/baselines/baseline_pca_k5_pooled_synthetic",
+            "runs/baselines/baseline_iforest_pooled_synthetic",
             "--synthetic",
         ]
     )
@@ -145,17 +147,27 @@ def test_diagnose_rejects_runs_from_another_split(tmp_path, monkeypatch, project
     _project(tmp_path, project_root)
     monkeypatch.chdir(tmp_path)
     for cfg in ("base", "v2_pooled"):
-        assert main(["prepare", "--config", f"configs/{cfg}.toml", "--synthetic"]) == 0
+        assert (
+            main(
+                [
+                    "prepare",
+                    "--config",
+                    f"configs/{cfg}.toml" if cfg == "base" else f"configs/v2/{cfg}.toml",
+                    "--synthetic",
+                ]
+            )
+            == 0
+        )
     assert main(["baselines", "--config", "configs/base.toml", "--synthetic"]) == 0
-    pooled = ["--config", "configs/v2_pooled.toml", "--synthetic", "--suffix", "_p"]
+    pooled = ["--config", "configs/v2/v2_pooled.toml", "--synthetic", "--suffix", "_p"]
     assert main(["baselines", *pooled]) == 0
     rc = main(
         [
             "diagnose",
             "--run",
-            "runs/baseline_pca_k5_p_synthetic",
+            "runs/baselines/baseline_pca_k5_p_synthetic",
             "--against",
-            "runs/baseline_pca_k5_synthetic",  # scored on the v1 split (20 test frauds)
+            "runs/baselines/baseline_pca_k5_synthetic",  # scored on the v1 split (20 test frauds)
             "--synthetic",
         ]
     )

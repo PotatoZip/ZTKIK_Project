@@ -1,10 +1,13 @@
 # data and experiment artifacts (large / reproducible)
 dataset.zip
 data/raw/*
+# processed splits, one folder per variant: base, base_synthetic, no_time, temporal, pooled[_dseed<N>],
+# pooled80_dseed<N>, literature
 data/processed/*
-# every other processed dir: synthetic, no_time, temporal, pooled[_dseed<N>], literature
-data/processed_*/
+# run directories, grouped by family: runs/{ae,baselines,supervised}/<run>
 runs/*
+# one-off hard-link backup made by scripts/migrate_layout.py (delete once verified)
+.migration_backup/
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 !runs/.gitkeep
@@ -29,3 +32,13 @@ __pycache__/
 
 # Logs
 *_log.md
+
+# LaTeX build products
+*.aux
+*.lof
+*.lot
+*.out
+*.log
+*.toc
+*.fls
+*.fdb_latexmk
