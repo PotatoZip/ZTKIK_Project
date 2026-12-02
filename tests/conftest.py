@@ -1,5 +1,5 @@
 """Shared fixtures. Tests never touch the real 150 MB CSV: a tiny synthetic frame with the same
-31 columns (``fraud_ae.synthetic``) stands in for it so the suite runs in seconds anywhere."""
+31 columns (``fraud_ae.dataset.synthetic``) stands in for it so the suite runs in seconds."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import pandas as pd
 import pytest
 
 from fraud_ae.config import DataConfig
-from fraud_ae.data import Splits, prepare
-from fraud_ae.synthetic import make_synthetic_frame
+from fraud_ae.dataset.data import Splits, prepare
+from fraud_ae.dataset.synthetic import make_synthetic_frame
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 

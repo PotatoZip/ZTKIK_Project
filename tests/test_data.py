@@ -7,9 +7,9 @@ import json
 import numpy as np
 import pytest
 
-from fraud_ae import data
 from fraud_ae.config import DataConfig
-from fraud_ae.synthetic import make_synthetic_frame
+from fraud_ae.dataset import data
+from fraud_ae.dataset.synthetic import make_synthetic_frame
 
 # ----------------------------------------------------------------------------- synthetic data
 
@@ -250,7 +250,7 @@ def test_temporal_split_ignores_seed(synthetic_df):
 
 def test_prepare_temporal_reports_dropped_frauds(synthetic_project):
     root = synthetic_project
-    cfg = DataConfig(zip_path="", split="temporal", processed_dir="data/processed_temporal")
+    cfg = DataConfig(zip_path="", split="temporal", processed_dir="data/processed/temporal")
     splits, report = data.prepare(cfg, root)
     assert report["split_strategy"] == "temporal"
     rows = report["rows"]

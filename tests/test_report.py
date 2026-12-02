@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from fraud_ae import report as rp
 from fraud_ae.cli import main
+from fraud_ae.reporting import report as rp
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -106,10 +106,10 @@ def test_render_report_writes_file(store_root):
 
 def test_cli_report_fails_cleanly_without_runs(tmp_path, monkeypatch, capsys):
     (tmp_path / "report").mkdir()
-    (tmp_path / "report" / "report_template.md").write_text("{{ ${runs/ae_base:roc_auc} | f3 }}")
+    (tmp_path / "report" / "report_template.md").write_text("{{ ${runs/ae/ae_base:roc_auc} | f3 }}")
     monkeypatch.chdir(tmp_path)
     assert main(["report"]) == 1
-    assert "runs/ae_base" in capsys.readouterr().err
+    assert "runs/ae/ae_base" in capsys.readouterr().err
     assert not (tmp_path / "report" / "report.md").exists()
 
 
@@ -132,7 +132,7 @@ def test_template_references_only_tracked_artifact_locations():
 
 
 @pytest.mark.skipif(
-    not (PROJECT_ROOT / "runs" / "ae_base" / "metrics.json").exists(),
+    not (PROJECT_ROOT / "runs" / "ae" / "ae_base" / "metrics.json").exists(),
     reason="real run artifacts not present",
 )
 def test_tracked_report_matches_artifacts():

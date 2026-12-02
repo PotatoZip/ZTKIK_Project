@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 import torch
 
-from fraud_ae import train as tr
 from fraud_ae.config import Config, DataConfig, ModelConfig, TrainConfig
+from fraud_ae.models import train as tr
 
 
 def _cfg(**train_kwargs) -> Config:

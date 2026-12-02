@@ -1,0 +1,820 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[polish]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\pct}{\,\%}   % znak procent z cienką spacją
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+\emergencystretch=3em
+
+\begin{document}
+
+% ================================================================ strona tytułowa
+\begin{titlepage}
+  \centering
+  \begin{minipage}[c]{0.15\textwidth}
+    \centering\includegraphics[width=\linewidth]{logo_pk.png}
+  \end{minipage}%
+  \begin{minipage}[c]{0.62\textwidth}
+    \centering
+    {\fontsize{22}{26}\selectfont\bfseries Politechnika Krakowska\\
+      im.\ Tadeusza Kościuszki\par}
+  \end{minipage}%
+  \begin{minipage}[c]{0.15\textwidth}
+    \centering\includegraphics[width=\linewidth]{logo_wiim.jpg}
+  \end{minipage}
+
+  \vspace{0.3cm}
+  {\color{darkgray}\large\textls[150]{Wydział Informatyki i Matematyki}\par}
+
+  \vfill
+  {\fontsize{24}{28}\selectfont\bfseries Wykrywanie oszustw w transakcjach bankowych\\
+    z użyciem głębokiego autoenkodera\par}
+  \vspace{1.0cm}
+  {\fontsize{22}{26}\selectfont ZTKIK -- Projekt\par}
+  \vspace{0.2cm}
+  {\color{darkgray}\large 26.11.2026\par}
+
+  \vspace{3cm}
+  {\normalsize Michał Wilk, 147017\par}
+  {\normalsize Wiktor Zmiendak, --\par}
+  {\normalsize Kacper Wietecha, --\par}
+  {\normalsize Piotr Trojan, --\par}
+  \vfill
+\end{titlepage}
+\pagenumbering{roman}
+
+% ================================================================ streszczenie
+\begin{abstract}
+Wykrywanie oszustw w transakcjach bankowych traktuje się często jako zadanie wykrywania anomalii, ponieważ oznaczonych
+oszustw jest niewiele. W raporcie zbadano głęboki autoenkoder (AE) o architekturze 31-20-10-5-10-20-31, wytrenowany
+w PyTorch wyłącznie na 169\,952 prawidłowych transakcjach ze zbioru Kaggle \emph{Credit Card Fraud
+Detection}~\cite{ref:kaggle}. Transakcję oznacza się jako podejrzaną, gdy jej błąd rekonstrukcji przekracza próg
+ustalony na prawidłowych danych walidacyjnych. Kryterium projektu wymaga czułości co najmniej 85\pct\ przy
+odsetku fałszywych alarmów (FPR) poniżej 1\pct. Na wstępnie zarejestrowanym podziale AE osiąga czułość
+\textbf{77,2\pct} przy FPR 0,955\pct. Gdy wszystkie 473 oszustwa są oszustwami testowymi, czułość wynosi
+80,8\pct, a przedział ufności Wilsona 95\pct\ to 77,0\pct--84,1\pct. Wymóg dotyczący FPR jest spełniony, natomiast
+wymóg dotyczący czułości nie. Warianty architektury i alternatywne wyniki anomalii pozostają w przedziale około
+80\pct--82\pct. Klasyczne metody bazowe osiągają 73,2\pct\ (PCA) i 57,5\pct\ (Isolation Forest). Przeoczone oszustwa
+rekonstruują się równie dobrze jak prawidłowe transakcje, a żadna zbadana metoda nienadzorowana nie osiąga 85\pct. Gdy
+dostępne są oznaczone oszustwa, gradientowe drzewa wzmacniane oceniane metodą \emph{out-of-fold} osiągają
+\textbf{89,2\pct}, a AE dostrojony funkcją straty z marginesem 87,3\pct. Oba wyniki spełniają kryterium. Stały próg
+kwantylowy dla prawidłowych danych dryfuje w ciągu dwóch dni ruchu, natomiast ponowne oszacowanie kwantyla na kroczącym
+oknie przywraca docelowy FPR. Atakujący z dostępem do modelu (biała skrzynka) potrzebuje mediany budżetu $L_2$ równej 12
+jednostkom znormalizowanym, aby ominąć detektor wyuczony wyłącznie na prawidłowych danych.
+\end{abstract}
+
+% ================================================================ część wstępna
+\clearpage
+{\setlength{\parskip}{0pt}\tableofcontents}
+\clearpage
+{\setlength{\parskip}{0pt}\listoffigures}
+\clearpage
+{\setlength{\parskip}{0pt}\listoftables}
+\clearpage
+\pagenumbering{arabic}
+
+% ================================================================ 1
+\section{Sformułowanie problemu, model zagrożeń i kryterium sukcesu}\label{sec:problem}
+
+Zautomatyzowane systemy przeciwdziałania oszustwom w bankowości elektronicznej oceniają każdą transakcję kartową
+i generują alarmy, które są weryfikowane przez analityków lub przetwarzane przez silniki reguł. Oznaczone oszustwa są
+rzadkie, opóźnione i kosztowne w pozyskaniu. Dlatego w badaniu przyjęto sformułowanie, gdzie "nienadzorowane" oznacza, że system uczy się modelu
+zachowań prawidłowych, a odchylenia od niego traktuje się jako podejrzane~\cite{ref:chandola}.
+
+\subsection{Model zagrożeń}
+
+Przeciwnikiem jest oszust finansowy, który wykonuje nieautoryzowane transakcje z użyciem skradzionych danych karty.
+Transakcje te odbiegają od typowego wzorca posiadacza karty pod względem kwoty, pory dnia i profilu sprzedawcy.
+Atakujący nie ma dostępu do modelu. Detektor po stronie obrony musi rozstrzygnąć na podstawie wektora cech pojedynczej
+transakcji, czy jest ona anomalią. Rozważa się dwa koszty operacyjne: przeoczone oszustwo, które powoduje bezpośrednią
+stratę finansową, oraz fałszywy alarm, który utrudnia obsługę prawidłowego klienta i zajmuje czas analityka. Kryterium
+określone w specyfikacji projektu wyznacza kompromis między tymi kosztami: \textbf{należy wykryć co najmniej 85\pct\
+oszustw, przy czym fałszywie oznaczonych zostaje mniej niż 1\pct\ prawidłowych transakcji.}
+
+\subsection{Konsekwencje kryterium dla tego zbioru danych}
+
+Zbiór testowy zawiera 56\,650 transakcji prawidłowych i 237 anomalii. FPR poniżej 1\pct\ dopuszcza najwyżej 566
+fałszywych alarmów, a czułość co najmniej 85\pct\ wymaga wykrycia co najmniej 202 oszustw. Detektor spełniający
+oba warunki miałby precyzję wynoszącą około 26\pct. Implikuje to fakt, że około trzy alarmy na cztery dotyczyłyby transakcji
+prawidłowych. Wynika to z wskaźnika bazowego 0,167\pct\ .
+
+\subsection{Terminologia}
+
+W raporcie stosowane są następujące oznaczenia. \emph{Legit-only} oznacza model uczony wyłącznie na transakcjach
+prawidłowych, bez etykiet oszustw. Ocena \emph{out-of-fold} oznacza, że każde oszustwo jest oceniane przez model, który
+nie widział go podczas treningu. \texttt{hgb} oznacza gradientowe drzewa wzmacniane z ważeniem klas (histogramowe),
+a \texttt{neg\_ae} oznacza autoenkoder dostrojony funkcją straty z marginesem na oznaczonych oszustwach. Czułość
+\emph{optymalna} (\emph{oracle}) to czułość osiągnięta przy progu FPR wyznaczonym na samych wynikach prawidłowych
+transakcji testowych; określa ona najwyższą czułość, jaką dany wynik może osiągnąć przy tym FPR.
+
+% ================================================================ 2
+\section{Dane i wstępne przetwarzanie}\label{sec:data}
+
+\subsection{Zbiór danych}
+
+Zbiorem danych jest kolekcja Kaggle \emph{Credit Card Fraud Detection}~\cite{ref:kaggle}, przygotowana przez ULB
+Machine Learning Group. Zawiera ona dwa dni europejskich transakcji kartowych: 284\,807 wierszy, 28 cech będących
+składowymi głównymi, surową kwotę, upływający czas w sekundach oraz
+etykietę.
+
+\subsection{Duplikaty}
+
+Dokładne duplikaty usuwane są przed podziałem, ponieważ identyczne wiersze mogłyby trafić
+jednocześnie do danych uczących i testowych. Spośród 284\,807 wierszy 1\,081 to duplikaty. 
+Odfiltrowane dane zawierają 283\,726 wierszy, z czego 473 to oszustwa (0,167\pct).
+
+\subsection{Cechy}
+
+Model otrzymuje 31 informacji wejściowych. Cechy \texttt{V1..V28} są używane bez zmian. Kwotę \texttt{Amount} przekształca się do postaci
+$\log(1+ Amount)$ ze względu na jej ciężki prawy ogon (mediana 22,00, maksimum 25\,691). Czas \texttt{Time} zamienia
+się na godzinę dnia i koduje parą $\sin$/$\cos$. Surowy \texttt{Time} działałby
+jak identyfikator wiersza. Godzina dnia niesie natomiast rzeczywisty sygnał: \emph{odsetek} oszustw o godzinie 02:00
+wynosi 1,45\pct, a o 04:00 1,04\pct, wobec 0,167\pct\ ogółem, podczas gdy ruch jest najmniejszy w nocy.
+Kwoty oszustw są mniejsze w medianie (9,82 wobec 22,00), lecz mają cięższy ogon.
+
+\subsection{Protokół podziału}
+
+Wiersze prawidłowe są zestawiane z ziarnem 42 i dzielone w proporcji 60/20/20\pct\ na zbiory uczący, walidacyjny i testowy.
+Oszustwa dzieli się po równo między walidację i test.Transakcje zawierające oszustwa \textbf{nigdy nie trafiają do treningu}. \texttt{StandardScaler}
+dopasowuje się wyłącznie do wierszy uczących (tabela~\ref{tab:split}).
+
+\begin{table}[H]\centering
+  \caption{Protokół podziału (ziarno 42).}
+  \label{tab:split}
+  \begin{tabular}{lrrr}\toprule
+    Zbiór & Prawidłowe & Oszustwa & Razem\\\midrule
+    Uczący      & 169\,952 &   0 & 169\,952\\
+    Walidacyjny &  56\,651 & 236 &  56\,887\\
+    Testowy     &  56\,650 & 237 &  56\,887\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Następujące kontrole wycieków danych zweryfikowano testami jednostkowymi:
+\begin{itemize}
+\item w zbiorze uczącym nie występuje żadne oszustwo,
+\item trzy zbiory indeksów są rozłączne i razem pokrywają zbiór dancyh bez duplikatów,
+\item podział jest odtwarzalny z ziarna,
+\item statystyki skalera są równe statystykom zbioru uczącego,
+\item w różnych zbiorach nie występują identyczne wiersze cech,
+\item próg wybiera się wyłącznie na danych walidacyjnych,
+\item etykiety zbioru testowego są odczytywane dokładnie raz
+\end{itemize}
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/eda_fraud_rate_by_hour.png}
+  \caption{Natężenie ruchu (góra) i odsetek oszustw (dół) według godziny dnia. Odsetek oszustw osiąga szczyt, gdy ruch
+    jest najmniejszy.}
+  \label{fig:hour}
+\end{figure}
+
+% ================================================================ 3
+\section{Model i trening}\label{sec:model}
+
+\subsection{Architektura}
+
+Modelem jest symetryczny wielowarstwowy autoenkoder perceptronowy, 31 $\rightarrow$ 20 $\rightarrow$ 10 $\rightarrow$
+\textbf{5} $\rightarrow$ 10 $\rightarrow$ 20 $\rightarrow$ 31, z aktywacjami ELU i liniową warstwą wyjściową, liczący
+1\,836 parametrów. Rozwiązanie opiera się na podejściu autoenkoderów do nieliniowej redukcji wymiarowości w wykrywaniu
+anomalii~\cite{ref:sakurada}. Normalizację wsadową (BatchNorm) domyślnie wyłączono, ponieważ statystyki wsadu obliczane
+w czasie wnioskowania zniekształcają wyniki anomalii dla pojedynczych próbek a wybór ten przetestowano w ablacji
+(podrozdział~\ref{sec:ablations}).
+
+\subsection{Trening}
+
+Funkcją straty jest błąd średniokwadratowy (MSE) na 169\,952 wierszach uczących prawidłowych. Optymalizatorem jest Adam,
+dla krótego współczynnik uczenia wynosi $10^{-3}$ a zanik wag $10^{-5}$. Rozmiar wsadu wynosi 512, liczba epok do 100, z wczesnym
+zatrzymaniem (cierpliwość 10) i harmonogramem obniżania współczynnika uczenia przy stagnacji. Wybór modelu opiera się
+na MSE na 56\,651 wierszach walidacyjnych \emph{prawidłowych}, zatem żadna etykieta oszustwa nie wpływa na trening.
+Trening jest deterministyczny dla danego ziarna, co oznacza że dwa przebiegi z tym samym ziarnem dają identyczne straty i bitowo identyczny punkt kontrolny~\cite{ref:pytorch}.
+
+\subsection{Wynik}
+
+Błąd MSE na walidacji spada do 0,420 (najlepsza epoka to 99 z 100) po 34\,s na CPU
+(rysunek~\ref{fig:training}). Limit liczby epok zostaje osiągnięty przed uruchomieniem wczesnego zatrzymania, co pokazuje przebieg
+200-epokowy (podrozdział~\ref{sec:ablations}).
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/training_curves_ae_base.png}
+  \caption{MSE na zbiorze uczącym i walidacyjnym w kolejnych epokach.}
+  \label{fig:training}
+\end{figure}
+
+% ================================================================ 4
+\section{Ocena anomalii i wybór progu}\label{sec:scoring}
+
+\subsection{Wynik anomalii}
+
+Podstawowym wynikiem jest dla każdej transakcji średni kwadrat reszty rekonstrukcji,
+$\mathrm{mse}(x) = \lVert x - \mathrm{AE}(x)\rVert^{2} / 31$. Dwa warianty wybielają resztę
+statystykami reszt prawidłowych danych walidacyjnych. Wariant \texttt{standardized} sumuje kwadraty z-wyników reszty
+dla każdej cechy. Wariant \texttt{mahalanobis} wykorzystuje pełną macierz kowariancji reszt. We wszystkich trzech
+wynikach wyższa wartość oznacza większy stopień anomalii.
+
+\subsection{Próg}
+
+Regułą alarmu jest $\mathrm{score} > \tau$, gdzie $\tau$ to kwantyl $(1 - 0{,}009)$ wyników \emph{prawidłowych wierszy
+walidacyjnych}. Z konstrukcji około 0,9\pct\ ruchu prawidłowego wywołuje alarm. Pozostawia to margines poniżej limitu
+1\pct\ na szum próbkowania. Żadna etykieta oszustwa nie jest brana pod uwagę. Na zbiorze walidacyjnym daje to
+$\tau = 1{,}862$, FPR 0,900\pct\ oraz czułość walidacyjną 84,3\pct\ na 236 oszustwach (rysunek~\ref{fig:valhist}).
+Czułość walidacyjna ma charakter wyłącznie informacyjny i nie służy do strojenia. Dwie alternatywy półnadzorowane,
+statystyka Youdena oraz maksimum miary F1, wykorzystują etykiety oszustw walidacyjnych. Oceniono je wyłącznie
+porównawczo. Statystyka Youdena daje FPR rzędu 2--2,5\pct, zatem nie może spełnić kryterium.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/score_histogram_val_ae_base.png}
+  \caption{Rozkład $\log_{10}$(MSE) dla prawidłowych i fałszywych transakcji walidacyjnych wraz z wybranym progiem.}
+  \label{fig:valhist}
+\end{figure}
+
+% ================================================================ 5
+\section{Protokół ewaluacji}\label{sec:protocol}
+
+Wszystkie wyniki na zbiorze testowym pochodzą z jednorazowej ewaluacji każdego przebiegu (\texttt{metrics.json}) przy
+progu wybranym na danych walidacyjnych. Protokół obejmuje następujące elementy:
+
+\begin{itemize}[nosep]
+  \item miary zależne od progu: macierz pomyłek, czułość, FPR, precyzja i F1. Każdą proporcję podaje się wraz
+    z przedziałem ufności Wilsona 95\pct~\cite{ref:wilson}. Kontrolę stanowi warstwowy bootstrap z 1\,000 losowań,
+    w którym wiersze prawidłowe i oszukańcze losuje się osobno,
+  \item miary niezależne od progu: ROC-AUC, średnia precyzja (PR-AUC) oraz czułość optymalna przy FPR 0,1; 0,5;
+    1 i 2\pct. Próg ustala się wtedy na wynikach prawidłowych zbioru testowego. Porównanie czułości optymalnej przy
+    1\pct\ z czułością przy przeniesionym progu rozdziela dwa wyjaśnienia: wynik nie pozwala uszeregować oszustw albo
+    próg nie przeniósł się na zbiór testowy,
+  \item werdykt: \texttt{meets\_target} przyjmuje wartość prawdziwą, gdy czułość $\geq$ 85\pct\ i FPR $<$ 1\pct\
+    na estymatorach punktowych, zgodnie z treścią kryterium. Przedziały ufności kwalifikują werdykt,
+  \item z góry ustaloną regułę decyzyjną: protokół ustalono przed przeprowadzeniem eksperymentów. Jeżeli wstępnie
+    zarejestrowana konfiguracja nie spełnia kryterium, uruchamia się ujawnione warianty (metoda oceny, szerokość
+    wąskiego gardła 3 lub 8, brak cechy czasu, pięć ziaren) i raportuje się wszystkie. Zbiór testowy nie jest używany do
+    strojenia.
+\end{itemize}
+
+% ================================================================ 6
+\section{Wyniki}\label{sec:results}
+
+\subsection{Wynik główny: kryterium nie jest spełnione}\label{res:primary}
+
+Tabela~\ref{tab:primary} przedstawia wyniki konfiguracji wstępnie zarejestrowanej na zbiorze testowym.
+
+\begin{table}[H]\centering
+  \caption{Wynik główny na zbiorze testowym podziału v1.}
+  \label{tab:primary}
+  \small\begin{tabular}{p{9.5cm}p{5.5cm}}\toprule
+    Zbiór testowy: 56\,650 prawidłowych / 237 fałszywych & Wartość\\\midrule
+    Prawdziwie dodatnie / fałszywie dodatnie / prawdziwie ujemne / fałszywie ujemne & 183 / 541 / 56\,109 / 54\\
+    \textbf{Czułość} (Wilson 95\pct) & \textbf{77,2\pct} [71,5\pct, 82,1\pct]\\
+    Czułość, bootstrap 95\pct & [71,7\pct, 82,3\pct]\\
+    \textbf{FPR} (Wilson 95\pct) & \textbf{0,955\pct} [0,878\pct, 1,038\pct]\\
+    Precyzja / F1 & 25,3\pct\ / 0,381\\
+    ROC-AUC / PR-AUC & 0,938 / 0,538\\
+    Czułość optymalna przy FPR 0,1\pct\ / 0,5\pct\ / 1\pct\ / 2\pct & 47,3\pct\ / 74,7\pct\ / 77,2\pct\ / 78,9\pct\\
+    Kryterium (TP $\geq$ 202, FP $\leq$ 566) & \textbf{niespełnione} (część dotycząca FPR: spełniona; część dotycząca czułości: niespełniona)\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Próg przeniósł się zgodnie z założeniem, ponieważ testowy FPR wynoszący 0,955\pct\ jest poniżej 1\pct. Detektor
+wykrywa jednak 183 spośród 237 oszustw testowych, podczas gdy wymagane jest 202. Górna granica przedziału ufności
+(82,1\pct) leży poniżej 85\pct. Zatem niedobór nie może być przypisany wyłącznie zmienności próbkowania.
+
+\subsection{Analiza rankingu}\label{res:ranking}
+
+Czułość przy optymalnym FPR 1\pct\ jest równa czułości przy przeniesionym progu i wynosi 77,2\pct. Krzywa czułości w
+funkcji FPR (rysunek~\ref{fig:recallfpr}) jest niemal płaska między 0,3\pct\ a 2\pct\ FPR (74,7\pct\ przy 0,5\pct\
+i 78,9\pct\ przy 2\pct). Osiąga ona 85\pct\ dopiero przy około 7\pct\ FPR. Ograniczenie wynika zatem z
+\emph{rankingu} wyników. Około 21\pct\ oszustw testowych otrzymuje błędy rekonstrukcji, których nie da się odróżnić
+od błędów ruchu prawidłowego, i żaden wybór progu ich nie odzyska. Wykres progów (rysunek~\ref{fig:sweep}) pokazuje to
+samo plateau. Histogram wyników testowych (rysunek~\ref{fig:testhist}) przedstawia natomiast dwumodowy rozkład
+oszustw.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/recall_vs_fpr_test_ae_base.png}
+  \caption{Czułość w funkcji FPR na zbiorze testowym (skala logarytmiczna). Zacieniowany prostokąt oznacza obszar
+    kryterium; kropka oznacza punkt pracy wybrany na danych walidacyjnych.}
+  \label{fig:recallfpr}
+\end{figure}
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/threshold_sweep_test_ae_base.png}
+  \caption{Czułość, FPR i precyzja w funkcji progu.}
+  \label{fig:sweep}
+\end{figure}
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/score_histogram_test_ae_base.png}
+  \caption{Rozkład $\log_{10}$(MSE) na zbiorze testowym wraz z progiem wybranym na danych walidacyjnych.}
+  \label{fig:testhist}
+\end{figure}
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/roc_pr_test_ae_base.png}
+  \caption{Krzywa ROC (skala logarytmiczna FPR) oraz krzywa precyzji i czułości modelu bazowego na zbiorze testowym.}
+  \label{fig:rocpr}
+\end{figure}
+
+\subsection{Ablacje}\label{sec:ablations}
+
+Każdy wariant jest osobnym katalogiem przebiegu, generowanym tymi samymi trzema poleceniami. Próg w każdym przypadku
+jest kwantylem 0,9\pct\ wyników walidacyjnych prawidłowych danego wariantu. Warianty zestawiono w
+tabeli~\ref{tab:ablations}.
+
+\begin{table}[H]\centering
+  \caption{Ablacje badania v1 (zbiór testowy, 237 oszustw).}
+  \label{tab:ablations}
+  \small\begin{tabular}{p{5.0cm}>{\raggedleft\arraybackslash}p{2.4cm}>{\raggedleft\arraybackslash}p{2.2cm}p{4.4cm}}\toprule
+    Wariant & Czułość walidacyjna & FPR testowy & Czułość testowa [Wilson 95\pct]\\\midrule
+    Bazowy: \texttt{mse}, szerokość ukryta 5, 31 wejść, ziarno 42 & 84,3\pct\ & 0,955\pct\ & \textbf{77,2\pct} [71,5\pct, 82,1\pct]\\
+    Wynik \texttt{standardized} & 84,7\pct\ & 0,990\pct\ & 76,4\pct\ [70,6\pct, 81,3\pct]\\
+    Wynik \texttt{mahalanobis} & 85,2\pct\ & 0,934\pct\ & 77,6\pct\ [71,9\pct, 82,5\pct]\\
+    Szerokość ukryta 3 & 83,9\pct\ & 0,923\pct\ & 78,5\pct\ [72,8\pct, 83,2\pct]\\
+    Szerokość ukryta 8 & 84,7\pct\ & 0,987\pct\ & 77,6\pct\ [71,9\pct, 82,5\pct]\\
+    Bez cechy godziny dnia (29 wejść) & 85,6\pct\ & 0,932\pct\ & 78,5\pct\ [72,8\pct, 83,2\pct]\\
+    Normalizacja wsadowa & 84,3\pct\ & 1,001\pct\ & 75,9\pct\ [70,1\pct, 80,9\pct]\\
+    200 epok & 84,3\pct\ & 0,999\pct\ & 77,2\pct\ [71,5\pct, 82,1\pct]\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Żaden wariant nie spełnia kryterium. Wybór na podstawie walidacji, jedyna dopuszczalna reguła wyboru, wskazałby wynik
+Mahalanobisa (85,2\pct\ na walidacji), który daje 77,6\pct\ na zbiorze testowym. Dwie najwyższe czułości testowe
+(szerokość ukryta 3 oraz model bez cechy czasu) mieszczą się w szerokości jednego przedziału ufności od modelu bazowego.
+Nie zostały one wybrane na podstawie żadnego sygnału walidacyjnego. Normalizacja wsadowa obniża czułość i podnosi FPR do
+1,001\pct, zatem nie spełnia obu składników kryterium, co przemawia za jej wyłączeniem. Dłuższy trening zmienia błąd
+rekonstrukcji, lecz nie wynik detekcji.
+
+\subsection{Zmienność względem ziarna}\label{res:seeds}
+
+Konfigurację bazową wytrenowano z pięcioma ziarnami: 0, 1, 2, 3 i 42 (tabela~\ref{tab:seeds}).
+
+\begin{table}[H]\centering
+  \caption{Konfiguracja bazowa dla pięciu ziaren.}
+  \label{tab:seeds}
+  \begin{tabular}{lcc}\toprule
+    & Średnia $\pm$ odchylenie standardowe próby & Minimum--maksimum\\\midrule
+    Czułość walidacyjna & 83,7\pct\ $\pm$ 0,6\pct\ & 83,1\pct\ -- 84,3\pct\\
+    Czułość testowa & 76,5\pct\ $\pm$ 0,6\pct\ & 75,9\pct\ -- 77,2\pct\\
+    FPR testowy & 0,920\pct\ $\pm$ 0,028\pct\ & 0,881\pct\ -- 0,955\pct\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Zmienność między ziarnami jest mniejsza niż jeden punkt procentowy. Czułość walidacyjna przewyższa jednak testową o około
+7,2 pkt proc. dla każdego ziarna i każdego wariantu (rysunek~\ref{fig:seeds}). Połowa oszustw losowo przydzielona do
+walidacji jest zatem systematycznie łatwiejsza do wykrycia niż połowa przydzielona do testu. Przy 236 i 237 oszustwach w
+każdej połowie ta różnica mieści się w oczekiwanej zmienności próbkowania podziału 50/50. Wyjaśnia ona jednak, dlaczego
+oszacowanie walidacyjne wynoszące około 84\pct\ nie mogło zostać potwierdzone na zbiorze testowym.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/seed_variance.png}
+  \caption{Czułość walidacyjna i testowa konfiguracji bazowej dla pięciu ziaren.}
+  \label{fig:seeds}
+\end{figure}
+
+\subsection{Metody bazowe}\label{res:baselines}
+
+Model błędu rekonstrukcji PCA (liniowy autoenkoder) z $k = 5$, 10 i 15 składowymi oraz Isolation Forest z 200 drzewami
+\cite{ref:liu} dopasowano do tych samych wierszy uczących. Zastosowano ten sam kwantyl walidacyjny jako próg i ten sam
+ewaluator (tabela~\ref{tab:baselines}).
+
+\begin{table}[H]\centering
+  \caption{Metody bazowe na podziale losowym (237 oszustw testowych).}
+  \label{tab:baselines}
+  \small\begin{tabular}{p{5.6cm}rrp{4.4cm}}\toprule
+    Model (podział losowy, 237 oszustw testowych) & ROC-AUC & FPR testowy & Czułość testowa [Wilson 95\pct]\\\midrule
+    \textbf{Autoenkoder} (bazowy) & 0,938 & 0,955\pct\ & \textbf{77,2\pct} [71,5\pct, 82,1\pct]\\
+    PCA $k = 15$ (55,8\pct\ wariancji) & 0,940 & 0,953\pct\ & 70,0\pct\ [63,9\pct, 75,5\pct]\\
+    PCA $k = 10$ (39,1\pct\ wariancji) & 0,934 & 0,950\pct\ & 59,9\pct\ [53,6\pct, 65,9\pct]\\
+    PCA $k = 5$ (21,8\pct\ wariancji; to samo wąskie gardło co w AE) & 0,933 & 0,909\pct\ & 58,6\pct\ [52,3\pct, 64,7\pct]\\
+    Isolation Forest (200 drzew) & 0,940 & 0,967\pct\ & 56,1\pct\ [49,8\pct, 62,3\pct]\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Przy tym samym FPR nieliniowy AE wykrywa o 18,6 pkt proc. więcej oszustw niż liniowy autoenkoder z tym samym
+pięciowymiarowym wąskim gardłem i o 21,1 pkt proc. więcej niż Isolation Forest. Wszystkie wartości ROC-AUC mieszczą się
+jednak między 0,933 a 0,940. ROC-AUC uśrednia wyniki po wszystkich punktach pracy, dlatego maskuje tę różnicę. Przewaga
+AE koncentruje się w obszarze niskiego FPR, który jest istotny dla systemu alarmowego (rysunek~\ref{fig:comparison}).
+Żadna z metod bazowych nie zbliża się do kryterium.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/comparison_recall.png}
+  \caption{Czułość testowa przy progu wybranym na danych walidacyjnych dla każdego przebiegu, z przedziałami ufności
+    Wilsona 95\pct. Puste markery oznaczają czułość optymalną przy FPR 1\pct.}
+  \label{fig:comparison}
+\end{figure}
+
+\subsection{Podział czasowy i dryf pojęciowy}\label{res:temporal}
+
+Podział losowy jest protokołem stosowanym w literaturze dotyczącej tego zbioru. Wdrożony system jest jednak uczony na
+przeszłości i stosowany do przyszłości. W wariancie czasowym transakcje prawidłowe porządkuje się według \texttt{Time}
+i dzieli w proporcji 60/20/20\pct. Oszustwa przypisuje się do okna walidacyjnego lub testowego według ich własnych
+znaczników czasu. Odrzuca się 342 oszustwa należące do okna uczącego, aby trening pozostał wyłącznie prawidłowy.
+Procedura pozostawia 57 oszustw walidacyjnych i 74 testowe, dlatego przedziały ufności są szerokie
+(tabela~\ref{tab:temporal}).
+
+\begin{table}[H]\centering
+  \caption{Podział czasowy (74 oszustwa testowe).}
+  \label{tab:temporal}
+  \footnotesize\begin{tabular}{p{3.6cm}rrp{3.6cm}p{2.4cm}}\toprule
+    Model (podział czasowy, 74 oszustwa testowe) & ROC-AUC & FPR testowy & Czułość testowa [Wilson 95\pct] & Czułość optymalna przy FPR 1\pct\\\midrule
+    Autoenkoder & 0,951 & 0,528\pct\ & \textbf{73,0\pct} [61,9\pct, 81,8\pct] & 79,7\pct\\
+    PCA $k = 15$ & 0,963 & 0,558\pct\ & 60,8\pct\ [49,4\pct, 71,1\pct] & 78,4\pct\\
+    PCA $k = 10$ & 0,959 & 0,542\pct\ & 54,1\pct\ [42,8\pct, 64,9\pct] & 68,9\pct\\
+    PCA $k = 5$ & 0,954 & 0,553\pct\ & 43,2\pct\ [32,6\pct, 54,6\pct] & 55,4\pct\\
+    Isolation Forest & 0,951 & 0,643\pct\ & 39,2\pct\ [28,9\pct, 50,6\pct] & 55,4\pct\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Obserwuje się dwa zjawiska. Po pierwsze, próg wyznaczony na prawidłowych danych walidacyjnych przenosi się na późniejszy
+ruch z FPR wynoszącym zaledwie 0,528\pct. Rozkład wyników prawidłowych transakcji przesuwa się w dół w ciągu dwóch dni,
+więc stały kwantyl staje się zachowawczy. Kosztuje to AE 6,8 pkt proc. czułości względem punktu optymalnego przy
+FPR 1\pct. W produkcji kwantyl szacowano by ponownie na kroczącym oknie ostatniego ruchu. Po drugie, sam ranking
+pozostaje niezmieniony. Czułość optymalna przy FPR 1\pct\ (79,7\pct) jest zgodna z wartością z podziału losowego
+(77,2\pct), a AE pozostaje przed każdą metodą bazową.
+
+\subsection{Cechy determinujące wykrywanie}\label{res:features}
+
+Średni kwadrat reszty dla każdej cechy wejściowej (rysunek~\ref{fig:features}) jest względem ruchu prawidłowego największy
+dla V17, V14, V12, V10 i V16. W badaniach nadzorowanych nad tym zbiorem te składowe również uznaje się za
+najbardziej dyskryminujące. Kwota \texttt{Amount} oraz para godziny dnia wnoszą niewiele, co jest zgodne z ablacją bez
+cechy czasu.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/per_feature_residuals_test_ae_base.png}
+  \caption{Średni kwadrat reszty rekonstrukcji dla każdej cechy, dla prawidłowych i fałszywych transakcji testowych,
+    uporządkowany według stosunku.}
+  \label{fig:features}
+\end{figure}
+
+\subsection{Protokół połączony, powtarzane podziały i diagnoza}\label{res:pooled}
+
+Protokół v1 przydzielał połowę oszustw do walidacji, mimo że próg nigdy nie zależy od etykiety oszustwa. W
+\emph{protokole połączonym} podział prawidłowych danych pozostaje bez zmian, każde oszustwo jest oszustwem testowym,
+a punkt kontrolny jest bitowo identyczny z \texttt{runs/ae/ae\_base}. Zmienia się wyłącznie pomiar. Podział prawidłowych
+danych losuje się ponownie z pięcioma ziarnami danych przy ustalonym ziarnie treningu. Dzięki temu zmienność między
+podziałami można oddzielić od przedziału próbkowania (tabela~\ref{tab:pooled}).
+
+\begin{table}[H]\centering
+  \caption{Protokół połączony i powtarzane podziały prawidłowych danych.}
+  \label{tab:pooled}
+  \footnotesize\begin{tabular}{p{6.0cm}rrp{3.6cm}}\toprule
+    Pomiar tego samego AE wyłącznie na prawidłowych & Oszustwa testowe & FPR testowy & Czułość testowa [Wilson 95\pct]\\\midrule
+    Podział v1 (podrozdział~\ref{res:primary}) & 237 & 0,955\pct\ & 77,2\pct\ [71,5\pct, 82,1\pct]\\
+    Protokół połączony, ten sam podział & 473 & 0,955\pct\ & \textbf{80,8\pct} [77,0\pct, 84,1\pct]\\
+    Połączony, pięć ponownie wylosowanych podziałów (średnia $\pm$ odchylenie standardowe) & 473 & 0,87\pct\ -- 1,01\pct\ & 80,8\pct\ $\pm$ 1,1 pkt proc.\\
+    Protokół literaturowy (bez usuwania duplikatów, wszystkie oszustwa w zbiorze testowym) & 492 & 0,865\pct\ & 82,3\pct\ [78,7\pct, 85,4\pct]\\
+    PCA $k = 15$, połączony & 473 & 0,953\pct\ & 73,2\pct\ [69,0\pct, 76,9\pct]\\
+    Isolation Forest, połączony & 473 & 0,967\pct\ & 57,5\pct\ [53,0\pct, 61,9\pct]\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Czułość walidacyjna (84,3\pct) i testowa (77,2\pct) w podziale v1 to dwa losowania z tego samego detektora, którego czułość
+w protokole połączonym wynosi 80,8\pct. Przedział połączony jest o połowę węższy, a kryterium (403 z 473 oszustw) nadal
+nie jest spełnione. Protokół literaturowy daje około 1,5 pkt proc. więcej ze względu na zduplikowane oszustwa i niższy
+FPR. Podaje się go wyłącznie w celach porównawczych.
+
+\paragraph{Diagnoza przeoczonych oszustw.} Przeoczone 91 oszustw ma medianę wyniku 0,617, wobec 0,292 dla transakcji
+prawidłowych i 11,4 dla wykrytych oszustw. Odpowiada to 83,7. percentylowi wyników prawidłowych, podczas gdy próg leży
+na 99,1. percentylu. Mediana ich kwoty wynosi 4,49, a rozkładają się one równomiernie w ciągu doby. Dla pięciu
+najbardziej dyskryminujących cech (V17, V14, V12, V10 i V16) wykryte oszustwa mają średnio od $-8{,}4$ do $-5{,}1$
+odchylenia standardowego, a przeoczone od $-1{,}9$ do $1{,}6$. Przeoczone oszustwa leżą zatem na rozmaitości prawidłowych
+danych (rysunek~\ref{fig:missed}). Pozostałe detektory również ich nie wykrywają. Przy własnych progach PCA z $k = 15$
+wskazuje 2 spośród 91 przeoczonych oszustw, a Isolation Forest 7. Suma zbiorów wykryć wszystkich czterech detektorów
+osiąga 82,5\pct\ przy FPR 1,77\pct. Łączenie przez uśrednienie rang osiąga 79,1\pct\ przy 1,00\pct. Żadna zbadana
+kombinacja metod nienadzorowanych nie osiąga 85\pct.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/missed_frauds_ae_pooled.png}
+  \caption{Przeoczone i wykryte oszustwa w protokole połączonym: gęstości wyników, godzina dnia, kwota oraz średnie
+    najbardziej dyskryminujących cech.}
+  \label{fig:missed}
+\end{figure}
+
+\subsection{Pułap ustawienia wyłącznie na prawidłowych danych}\label{res:ceiling}
+
+Sześciu kandydatów uczonych wyłącznie na danych prawidłowych oceniono na ziarnie danych 0 zgodnie z regułą ustaloną
+z góry. Kandydat o najwyższej czułości w protokole połączonym przy FPR poniżej 1\pct\ jest powtarzany na ziarnach danych
+1--4 obok bazowego AE. Konfiguracje znajdują się w plikach \texttt{configs/v2/v2\_unsup\_*.toml}, a wyniki w pliku
+\texttt{results/v2/v2\_unsupervised.md} (tabela~\ref{tab:unsup}).
+
+\begin{table}[H]\centering
+  \caption{Kandydaci wyłącznie na danych prawidłowych dla ziarna danych 0 (AE bazowy: 79,7\pct\ przy 0,964\pct).}
+  \label{tab:unsup}
+  \footnotesize\begin{tabular}{p{4.8cm}rp{3.4cm}p{3.2cm}}\toprule
+    Kandydat & FPR testowy & Czułość testowa [Wilson 95\pct] & Czułość optymalna przy FPR 0,1\pct\\\midrule
+    Podział prawidłowych 80/10/10 (o jedną trzecią więcej wierszy uczących) & 0,763\pct\ & \textbf{81,0\pct} [77,2\pct, 84,3\pct] & 60,9\pct\\
+    Kwantyle prawidłowych nocą i w dzień (próg segmentowany godzinami) & 0,941\pct\ & 79,9\pct\ [76,1\pct, 83,3\pct] & 55,4\pct\\
+    Wariacyjny AE, prawdopodobieństwo rekonstrukcji~\cite{ref:an} & 0,932\pct\ & 79,3\pct\ [75,4\pct, 82,7\pct] & 44,2\pct\\
+    $z(\log \mathrm{MSE}) + z(\text{NLL mieszaniny Gaussa})$, 8 składowych & 0,897\pct\ & 55,0\pct\ [50,5\pct, 59,4\pct] & 20,5\pct\\
+    Sama NLL mieszaniny Gaussa (ujemna log-wiarygodność) w przestrzeni ukrytej & 0,884\pct\ & 9,9\pct\ [7,6\pct, 13,0\pct] & 1,7\pct\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Podział 80/10/10 został wybrany na ziarnie danych 0, ale na pozostałych ziarnach nie potwierdził przewagi. Uśredniony po
+pięciu podziałach daje 81,1\pct\ $\pm$ 0,9 pkt proc., wobec 80,8\pct\ $\pm$ 1,1 pkt proc. dla bazowego AE. Różnica
+sparowana mieści się w szumie. Najlepszy pojedynczy podział osiąga 82,5\pct. Uzyskano dwa wyniki negatywne.
+Po pierwsze, kod w przestrzeni ukrytej o wymiarze 5 nie niesie użytecznego sygnału gęstości dla tej populacji oszustw.
+Człon GMM obniża czułość o 25--28 pkt proc., gdy zostaje dodany do reszty. Po drugie, prawdopodobieństwo rekonstrukcji
+wariacyjnego AE jest równe zwykłemu MSE przy FPR 1\pct, lecz wyraźnie gorsze przy FPR 0,1\pct. Wyuczona
+wariancja dla każdej cechy obniża bowiem wagę dokładnie tych cech, które mają dużą resztę. Zgodnie z diagnozą
+z podrozdziału~\ref{res:pooled} pułap ustawienia wyłącznie na danych prawidłowych dla tego zestawu cech wynosi zatem
+\textbf{około 81--82\pct\ czułości przy FPR 1\pct}.
+
+\subsection{Etykiety wewnątrz modelu}\label{res:labels}
+
+Zbiór 473 oszustw podzielono na pięć stałych fałd. Model dla fałdy $k$ dopasowuje się do wszystkich prawidłowych wierszy
+uczących oraz oszustw z pozostałych czterech fałd. Jego próg jest kwantylem 0,9\pct\ wyników na prawidłowych wierszach
+walidacyjnych i nigdy nie zależy od etykiety oszustwa. Oceniane są wyłącznie wiersze fałdy $k$. Wyniki dzieli się przez
+próg fałdy, dzięki czemu każda metoda jest oceniana metodą \emph{out-of-fold} na wszystkich 473 oszustwach przy wspólnym
+progu 1,0 (\texttt{results/v2/v2\_supervised.md}). Hiperparametry ustalono w pliku
+\texttt{configs/v2/v2\_supervised.toml}. Każdą metodę trenuje się dodatkowo z 25, 50 i 100 oznaczonymi oszustwami na
+fałdę (\texttt{results/v2/v2\_few\_label.md}; rysunek~\ref{fig:fewlabel}). Niedopróbkowanie prawidłowych wierszy
+odpowiada praktyce klasyfikacji niezrównoważonej opisanej przez Dal Pozzolo i in.~\cite{ref:dal}.
+
+\begin{table}[H]\centering
+  \caption{Metody z etykietami, oceniane metodą out-of-fold na wszystkich 473 oszustwach, oraz AE wyłącznie na danych
+    prawidłowych.}
+  \label{tab:sup}
+  \footnotesize\begin{tabular}{p{4.6cm}rp{3.9cm}p{3.7cm}}\toprule
+    Metoda (out-of-fold, wszystkie etykiety) & FPR testowy & Czułość [Wilson 95\pct] & 25 / 50 / 100 etykiet na fałdę\\\midrule
+    Gradientowe drzewa wzmacniane na $[x,$ reszta AE, wynik AE$]$ & 0,886\pct\ & \textbf{89,6\pct} [86,6\pct, 92,1\pct] & 82,0\pct\ / 83,9\pct\ / 83,9\pct\\
+    Gradientowe drzewa wzmacniane z ważeniem klas (\texttt{hgb}) & 0,909\pct\ & \textbf{89,2\pct} [86,1\pct, 91,7\pct] & 82,0\pct\ / 84,6\pct\ / 85,2\pct\\
+    Regresja logistyczna z ważeniem klas & 0,918\pct\ & \textbf{88,8\pct} [85,6\pct, 91,3\pct] & 74,8\pct\ / 82,7\pct\ / 85,6\pct\\
+    Gradientowe drzewa wzmacniane, prawidłowe niedopróbkowane 20:1 & 0,920\pct\ & \textbf{88,4\pct} [85,2\pct, 91,0\pct] & 83,9\pct\ / 86,0\pct\ / 87,1\pct\\
+    Regresja logistyczna na $[x,$ reszta AE, wynik AE$]$ & 0,879\pct\ & 88,2\pct\ [84,9\pct, 90,8\pct] & 71,5\pct\ / 78,6\pct\ / 83,3\pct\\
+    \textbf{AE} dostrojony funkcją straty z marginesem na oszustwach (\texttt{neg\_ae}) & 0,941\pct\ & 87,3\pct\ [84,0\pct, 90,0\pct] & 81,4\pct\ / 83,7\pct\ / 84,4\pct\\
+    MLP 31-20-10-1, wsady zrównoważone & 0,803\pct\ & 86,9\pct\ [83,6\pct, 89,6\pct] & 73,6\pct\ / 81,0\pct\ / 82,9\pct\\
+    AE z członem latentnym Deep-SAD~\cite{ref:ruff} & 0,902\pct\ & 86,7\pct\ [83,3\pct, 89,4\pct] & 83,1\pct\ / 84,6\pct\ / 84,4\pct\\
+    AE wyłącznie na danych prawidłowych (podrozdział~\ref{res:pooled}, bez etykiet) & 0,955\pct\ & 80,8\pct\ [77,0\pct, 84,1\pct] & --\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Każda metoda korzystająca z oznaczonych oszustw spełnia kryterium, w tym sam autoenkoder. Cztery metody utrzymują cały
+przedział ufności powyżej 85\pct. W porównaniu z AE wyłącznie na danych prawidłowych etykiety podnoszą czułość
+najlepszego klasyfikatora o 8,9 pkt proc. (89,6\pct\ wobec 80,8\pct, czyli odpowiednio 424 i 382 z 473 oszustw).
+Czułość AE rośnie o 6,6 pkt proc. (87,3\pct\ wobec 80,8\pct). Modele drzewiaste i dostrojone autoenkodery degradują
+się łagodnie. Już 25 etykiet na fałdę poprawia czułość o 1--3 pkt proc. względem braku etykiet, a około 50 etykiet na
+fałdę wystarcza, aby z niedopróbkowanymi gradientowymi drzewami wzmacnianymi osiągnąć 85\pct. Klasyfikatory liniowe
+i MLP wymagają co najmniej 100 etykiet, aby przewyższyć AE wyłącznie na danych prawidłowych. Dodanie wyjścia AE jako
+cechy zwiększa czułość gradientowych drzew wzmacnianych o 0,4 pkt proc. przy wszystkich etykietach (89,6\pct\ wobec
+89,2\pct\ dla \texttt{hgb}, czyli gradientowych drzew z ważeniem klas). Przy 25, 50 i 100 etykietach na fałdę różnice
+wynoszą odpowiednio 0, $-0{,}7$ i $-1{,}3$ pkt proc. (tabela~\ref{tab:sup}). Czułość modelu liniowego obniża się o
+0,6 pkt proc. Gdy etykiety są dostępne, reszta rekonstrukcji nie wnosi zatem żadnej informacji, której gradientowe
+drzewa wzmacniane nie potrafiłyby nauczyć się bezpośrednio z $x$. Precyzja przy tym punkcie pracy wynosi 44--48\pct\
+dla każdej metody korzystającej z etykiet.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/v2_sup_comparison_recall.png}
+  \caption{Czułość out-of-fold przy FPR poniżej 1\pct\ dla ośmiu metod z etykietami oraz dla AE wyłącznie na danych
+    prawidłowych, ocenionych na wszystkich 473 oszustwach, z przedziałami ufności Wilsona 95\pct.}
+  \label{fig:supcomp}
+\end{figure}
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/v2_few_label.png}
+  \caption{Czułość out-of-fold w zależności od liczby oznaczonych oszustw na fałdę uczącą (25, 50, 100 i wszystkie);
+    linia przerywana oznacza AE wyłącznie na danych prawidłowych.}
+  \label{fig:fewlabel}
+\end{figure}
+
+\subsection{Odporność: próg kroczący, wariancja i unikanie detekcji}\label{res:robust}
+
+\paragraph{Próg kroczący.} Na podziale czasowym z podrozdziału~\ref{res:temporal} modele uczy się na pierwszych 60\pct\
+ruchu. Modele z etykietami wykorzystują także jego 342 oszustwa. Pozostałe 40\pct\ dzieli się na osiem okien o równej
+liczbie wierszy prawidłowych, po około 14\,000 wierszy. Okno 0 kalibruje stały próg 0,9\pct-kwantyla, zgodnie z procedurą
+z v1. Okna 1--7, zawierające 123 oszustwa, ocenia się zarówno tym stałym progiem, jak i kwantylem ponownie oszacowanym na
+wierszach prawidłowych poprzedniego okna (tabela~\ref{tab:rolling}, rysunek~\ref{fig:rolling}).
+
+\begin{table}[H]\centering
+  \caption{Stały i kroczący próg kwantylowy dla prawidłowych danych w późniejszych oknach.}
+  \label{tab:rolling}
+  \small\begin{tabular}{p{3.9cm}p{3.2cm}p{3.2cm}p{3.6cm}}\toprule
+    Model & Stały próg: średni FPR (okna w przedziale [0,8\pct, 1,0\pct]) & Kroczący próg: średni FPR (w przedziale) & Czułość na późniejszych oszustwach, kroczący [Wilson 95\pct]\\\midrule
+    AE wyłącznie na danych prawidłowych & 0,71\pct\ (4 z 7) & 0,85\pct\ (4 z 7) & 77,2\pct\ [69,1\pct, 83,8\pct]\\
+    Gradientowe drzewa wzmacniane (\texttt{hgb}) & \textbf{2,20\pct} (0 z 7) & 1,05\pct\ (4 z 7) & 85,4\pct\ [78,1\pct, 90,5\pct]\\
+    AE + funkcja straty z marginesem (\texttt{neg\_ae}) & 1,00\pct\ (0 z 7) & 0,88\pct\ (4 z 7) & 85,4\pct\ [78,1\pct, 90,5\pct]\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Stały próg jest głównym źródłem błędu, najwyraźniej dla modelu nadzorowanego, którego wyniki na danych prawidłowych
+dryfują w górę po kalibracji. AE dryfuje w przeciwnym kierunku (podrozdział~\ref{res:temporal}). Ponowne oszacowanie
+kwantyla na poprzednim oknie usuwa błąd systematyczny dla wszystkich trzech modeli. Pozostały rozrzut między oknami
+($\pm$ 0,3 pkt proc.) odpowiada szumowi dwumianowemu oczekiwanemu dla 14\,000 wierszy (błąd standardowy 0,08 pkt proc.).
+Wymaganie, aby każde okno mieściło się w paśmie o szerokości 0,2 pkt proc., nie jest zatem osiągalne, a właściwą miarą
+jest średnia. Oba modele z etykietami, trenowane na oszustwach z pierwszych 60\pct\ ruchu, wykrywają 85,4\pct\
+późniejszych oszustw. Wskazuje to, że nie zapamiętały one jedynie dwudniowych kampanii. Przedział ufności pozostaje
+jednak szeroki.
+
+\paragraph{Wariancja modeli z etykietami.} Tabela~\ref{tab:variance} przedstawia wyniki metody \emph{out-of-fold} dla ziaren
+modelu i ponownie losowanych podziałów prawidłowych danych. Każdy podział ma własny AE wyłącznie na danych prawidłowych.
+
+\begin{table}[H]\centering
+  \caption{Wariancja dwóch najlepszych modeli z etykietami.}
+  \label{tab:variance}
+  \footnotesize\begin{tabular}{p{1.9cm}p{1.9cm}rp{3.6cm}p{3.0cm}p{1.8cm}}\toprule
+    Rodzina & Grupowanie & Przebiegi & Czułość: średnia $\pm$ odchylenie standardowe (min--maks) & FPR min--maks & Każdy przebieg $\geq$ 85\pct\\\midrule
+    \texttt{hgb} & ziarno modelu & 5 & 89,2\pct\ $\pm$ 0,0 pkt proc. (89,2\pct--89,2\pct) & 0,91\pct--0,91\pct & tak\\
+    \texttt{hgb} & podział prawidłowych & 6 & 88,8\pct\ $\pm$ 0,3 pkt proc. (88,6\pct--89,2\pct) & 0,82\pct--0,93\pct & tak\\
+    \texttt{neg\_ae} & ziarno modelu & 5 & 87,4\pct\ $\pm$ 0,4 pkt proc. (86,9\pct--87,9\pct) & 0,90\pct--1,00\pct & tak\\
+    \texttt{neg\_ae} & podział prawidłowych & 6 & 87,2\pct\ $\pm$ 0,6 pkt proc. (86,3\pct--87,9\pct) & 0,84\pct--0,96\pct & tak\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Gradientowe drzewa wzmacniane bez wczesnego zatrzymania i podpróbkowania są deterministyczne, zatem ich rozrzut między
+ziarnami modelu wynosi z konstrukcji zero. Rozrzut między podziałami jest mały w porównaniu z połową szerokości przedziału
+Wilsona, a każdy przebieg spełnia kryterium.
+
+\paragraph{Test unikania detekcji.} Dla każdego z 382 oszustw testowych wykrywanych przez AE wyłącznie na danych
+prawidłowych rzutowany spadek gradientu~\cite{ref:madry} minimalizuje wynik wejścia w kuli $L_2$ o promieniu
+$\varepsilon$, wyrażonym w jednostkach znormalizowanych cech. Atak jest przeprowadzany w modelu białej skrzynki, używa
+dwóch punktów startowych i zachowuje najlepszą iterację. Nie obowiązują w nim ograniczenia wykonalności. Przy $\varepsilon = 1$, co odpowiada
+około jednemu odchyleniu standardowemu pojedynczej cechy, 1,6\pct\ wykrytych oszustw spada poniżej progu. Przy
+$\varepsilon = 4$ odsetek ten wynosi 11,5\pct, a przy $\varepsilon = 8$ 34,3\pct. Mediana minimalnego budżetu wynosi
+\textbf{12}, wobec mediany normy $L_2$ równej 20,3 dla wykrytego oszustwa. Ponadto 98 oszustw nie zostaje ominiętych
+nawet przy $\varepsilon = 24$ (rysunek~\ref{fig:evasion}). Perturbacja najbardziej przesuwa V17, V14 i V12, czyli
+składowe, które przede wszystkim rozdzielają oszustwa (podrozdział~\ref{res:features}). Atakujący mający dostęp do
+gradientów musi zatem przesunąć typowe oszustwo o więcej niż połowę odległości do średniej transakcji prawidłowej.
+Ponieważ \texttt{V1..V28} są składowymi głównymi nieujawnionych pól, koszt w pierwotnej przestrzeni cech jest
+prawdopodobnie jeszcze wyższy.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/v2_rolling_fpr.png}
+  \caption{FPR w każdym oknie podziału czasowego przy stałym progu okna 0 oraz przy kwantylu ponownie oszacowanym na
+    poprzednim oknie. Zacieniowany pas oznacza przedział [0,8\pct, 1,0\pct].}
+  \label{fig:rolling}
+\end{figure}
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/v2_evasion.png}
+  \caption{Odsetek wykrytych oszustw zepchniętych poniżej progu AE w funkcji budżetu $L_2$ oraz cechy, które przesuwają
+    się przy medianie budżetu.}
+  \label{fig:evasion}
+\end{figure}
+
+% ================================================================ 7
+\section{Dyskusja}\label{sec:discussion}
+
+Wyniki wskazują, że czułość 85\pct\ jest nieosiągalna dla detektorów uczonych wyłącznie na danych prawidłowych.
+Detektory oparte na błędzie rekonstrukcji oznaczają transakcje leżące poza rozmaitością ruchu prawidłowego. Oszustwa
+przeoczone przez AE leżą \emph{na tej rozmaitości}: ich profil $V$, kwota i godzina są niewyróżniające się, gdy każdą
+transakcję rozpatruje się osobno. Ablacje wskazują, że ograniczenie nie wynika z pojemności modelu (szerokość ukryta 3
+wobec 8), optymalizacji (100 wobec 200 epok), normalizacji, wybielania wyniku ani ziarna. Każda konfiguracja przeocza tę
+samą piątą część oszustw. Rozróżnienie tych oszustw wymaga informacji, której pojedynczy wiersz nie zawiera, takiej jak
+historia posiadacza karty, częstotliwość transakcji, sprzedawca czy urządzenie. Wymaga to wykrywania anomalii
+kontekstowych, a nie punktowych, albo wykorzystania etykiet (podrozdział~\ref{res:labels}).
+
+Gdy dostępne są oznaczone oszustwa, każda metoda spełnia kryterium w ocenie out-of-fold, w tym autoenkoder z funkcją straty
+z marginesem. Pułap wskazany w podrozdziale~\ref{res:ceiling} jest zatem własnością ustawienia wyłącznie na danych
+prawidłowych, a nie zestawu cech. Przeoczonych oszustw nie da się odseparować na podstawie odległości od rozmaitości
+prawidłowych danych, lecz można je odseparować granicą decyzyjną wyuczoną na oznaczonych przykładach. Z drugiej strony,
+gdy etykiety są dostępne, reszta AE nie wnosi informacji do gradientowych drzew wzmacnianych. Obie drogi są
+komplementarne pod względem tego, czego wymagają (etykiet lub ich braku), a nie tego, co obserwują. Wdrożenie powinno
+zatem łączyć klasyfikator nadzorowany, zapewniający czułość na znane wzorce oszustw, z autoenkoderem wyłącznie na danych
+prawidłowych. Autoenkoder wykrywa odchylenia od normalnego ruchu nieopisane jeszcze żadną etykietą. Oba składniki
+powinny działać za progiem kroczącym.
+
+Protokół ustalony z góry, z progiem i wyborem modelu na walidacji oraz jednorazową ewaluacją na zbiorze testowym, ujawnił
+lukę siedmiu punktów procentowych między obiema połowami oszustw. Luka ta pozostałaby ukryta, gdyby próg był strojony na
+zbiorze testowym lub gdyby oszustwa połączono. Przedstawia się ją jako wynik badania. Podziału nie losowano ponownie
+do momentu zniknięcia luki.
+
+Opublikowane autoenkodery oparte na błędzie rekonstrukcji osiągają na tym zbiorze czułość rzędu 0,80--0,90 przy około
+1\pct\ FPR, w podziałach losowych ze wszystkimi oszustwami w zbiorze testowym, z progami łączonymi i bez usuwania
+duplikatów. Obecne warunki są ostrzejsze w każdym z tych punktów. Wiersz protokołu literaturowego z tabeli~\ref{tab:pooled}
+(82,3\pct\ na 492 oszustwach) odtwarza dolną granicę tego zakresu. Wskazuje on źródła różnicy, którymi są zduplikowane
+oszustwa oraz niższy FPR.
+
+% ================================================================ 8
+\section{Ograniczenia}\label{sec:limits}
+
+\begin{itemize}
+  \item Detektor wykrywa anomalie punktowe. Każda transakcja jest oceniana w izolacji. Atakujący, który utrzymuje
+    pojedyncze transakcje w typowym profilu posiadacza karty (małe kwoty, zwykłe godziny), jest z konstrukcji
+    niewidoczny. Takie wzorce można wykryć wyłącznie na podstawie historii konta.
+  \item Cechy są zaciemnione. \texttt{V1..V28} są składowymi głównymi nieujawnionych oryginalnych pól. Nie jest
+    dostępny żaden identyfikator sprzedawcy, kraju, kanału ani konta, zatem cech opartych na częstotliwości i limitach nie
+    da się zbudować, a wyniki nie przenoszą się bezpośrednio na surowe dane banku.
+  \item Dane obejmują dwa dni z jednej geografii. Podrozdział~\ref{res:robust} mierzy dryf. Stały próg kwantylowy dla
+    prawidłowych danych podnosi FPR zwycięskiego modelu nadzorowanego do 2,20\pct\ już w drugim dniu. Kroczące ponowne
+    oszacowanie na poprzednim oknie przywraca średnią, lecz nie usuwa rozrzutu próbkowania wynoszącego $\pm$ 0,3 pkt proc.
+    dla okien po 14\,000 wierszy. Efekty sezonowe oraz stabilność modeli nadzorowanych poza dwoma zarejestrowanymi dniami
+    wykraczają poza możliwości tego zbioru. Modele z etykietami sprawdzono wyłącznie na 123 późniejszych oszustwach.
+  \item Możliwe jest unikanie detekcji. AE jest różniczkowalny, a podrozdział~\ref{res:robust} określa koszt w modelu
+    białej skrzynki: mediana budżetu $L_2$ wynosi 12 jednostek znormalizowanych na wykryte oszustwo, przy czym 1,6\pct\
+    oszustw wymaga jednej jednostki lub mniej. Test wyznacza górne ograniczenie możliwości atakującego, ponieważ zakłada pełny
+    dostęp do gradientów, bezpośrednią modyfikację składowych głównych i brak ograniczeń wykonalności. Model gradientowych
+    drzew wzmacnianych nie jest różniczkowalny i nie był badany tym testem. Środki utwardzania systemu, takie jak losowanie
+    wyników, zespoły modeli, ograniczanie liczby zapytań i ponowny trening, są omawiane w literaturze, lecz nie zostały tu
+    zaimplementowane.
+  \item Etykiety obciążone są szumem, a wskaźnik bazowy jest niski. Etykiety w zbiorze danych są same wynikiem procesu oszukiwania. Wskaźnik
+    bazowy 0,167\pct\ oznacza, że nawet przy spełnieniu kryterium trzy na cztery alarmy byłyby fałszywe, co ogranicza
+    wartość operacyjną każdego detektora przy tym punkcie pracy.
+  \item Moc statystyczna jest ograniczona. Przy 237 oszustwach testowych przedziały mają szerokość około $\pm$5 punktów. Różnic
+    między wariantami mniejszych niż ta wartość nie da się rozstrzygnąć.
+\end{itemize}
+
+% ================================================================ 9
+\section{Wnioski}\label{sec:conclusions}
+
+\begin{enumerate}
+  \item Autoenkoder o 1\,836 parametrach, wytrenowany wyłącznie na transakcjach prawidłowych, z progiem wyznaczonym na
+    prawidłowych danych walidacyjnych, wykrywa \textbf{77,2\pct} oszustw testowych podziału v1 oraz \textbf{80,8\pct}
+    (77,0\pct--84,1\pct) wszystkich 473 oszustw, przy FPR poniżej 1\pct. Kryterium FPR jest spełnione. Kryterium czułości
+    wynoszące 85\pct\ nie jest spełnione w ustawieniu wyłącznie na danych prawidłowych, a przedział ufności
+    wyklucza tę wartość.
+  \item Niedobór wynika z pułapu podejścia wyłącznie na danych prawidłowych, a nie z ograniczenia tego konkretnego modelu.
+    Warianty architektury, dodatkowe dane uczące, wariacyjny AE, wyniki oparte na gęstości w przestrzeni ukrytej oraz progi
+    segmentowane godzinami pozostają na poziomie około 80--82\pct. Przeoczone 91 oszustw leży na rozmaitości prawidłowych
+    danych, a żadna kombinacja metod nienadzorowanych nie osiąga 85\pct\ (suma detektorów osiąga 82,5\pct\ przy FPR 1,77\pct).
+  \item Spośród detektorów nienadzorowanych autoenkoder działa najlepiej. Przewyższa najlepszą metodę
+    PCA o 7,6 pkt proc. i Isolation Forest o 23,3 pkt proc. przy tym samym FPR na 473 oszustwach. Prowadzi także na
+    podziale czasowym.
+  \item Przy użyciu etykiet kryterium jest spełnione. Ocenione metodą \emph{out-of-fold} na wszystkich 473 oszustwach, z progami
+    wyznaczonymi wyłącznie na danych prawidłowych, gradientowe drzewa wzmacniane osiągają \textbf{89,2\pct} (86,1\pct--91,7\pct),
+    a autoenkoder dostrojony funkcją straty z marginesem \textbf{87,3\pct}. Około 50 oznaczonych oszustw na fałdę wystarcza
+    modelowi opartemu na drzewach. Dodanie reszty AE jako cechy nie ma mierzalnego wpływu (0,4 pkt proc.).
+  \item Stały próg kwantylowy dla prawidłowych danych nie pozostaje ważny przez dwa dni ruchu: model nadzorowany
+    pracowałby przy FPR 2,20\pct. Ponowne oszacowanie kwantyla na kroczącym oknie ostatnich prawidłowych danych jest zatem
+    niezbędnym elementem detektora. Oba modele z etykietami zachowują czułość 85,4\pct\ na późniejszych oszustwach i
+    pozostają powyżej 85\pct\ dla różnych ziaren modelu i podziałów prawidłowych danych.
+  \item Ominięcie autoenkodera wyłącznie na danych prawidłowych wymaga od atakującego w modelu białej skrzynki mediany
+    budżetu $L_2$ równej 12 jednostkom znormalizowanym, co przekracza połowę odległości oszustwa od średniej transakcji
+    prawidłowej, oraz zmiany dokładnie tych cech, które czynią oszustwa wykrywalnymi.
+  \item Rekomenduje się wdrożenie klasyfikatora nadzorowanego, zapewniającego czułość na znane wzorce oszustw, razem
+    z autoenkoderem wyłącznie na danych prawidłowych, wykrywającym odchylenia od normalnego ruchu. Oba składniki powinny
+    działać za progiem kroczącym. Kontekst na poziomie konta należy potraktować jako kolejne źródło czułości.
+\end{enumerate}
+
+% ================================================================ aneks
+\appendix
+\section{Odtwarzalność}\label{app:repro}
+
+Liczby w raporcie pochodzą z pliku \texttt{report/report.md}, renderowanego z artefaktów JSON przez \texttt{fraud-ae report} (szablon: \texttt{report/report\_template.md}); test jednostkowy kończy się niepowodzeniem, jeśli wyrenderowany raport i artefakty są niezgodne. Wersję \LaTeX{} przygotowano ręcznie na podstawie tego pliku. Wartości 424 i 382 z 473 oszustw wynikają z podanych czułości. Badanie v1 można odtworzyć na CPU w około dziesięć minut, a badanie v2 wymaga około godziny więcej:
+
+{\footnotesize\begin{verbatim}
+uv sync --group dev
+# fazy 1-4
+uv run fraud-ae all --config configs/base.toml --run runs/ae/ae_base
+scripts/ablations/run_ablations.sh          # wszystkie warianty v1, metody bazowe, porównanie
+scripts/v2/run_v2_protocol.sh        # protokół połączony, ziarna danych, diagnoza (~ 5 min)
+scripts/v2/run_v2_unsupervised.sh    # kandydaci wyłącznie na danych prawidłowych (~ 8 min)
+scripts/v2/run_v2_supervised.sh      # 8 metod z etykietami, krzywa etykiet (~ 25 min)
+scripts/v2/run_v2_robustness.sh      # wariancja, próg kroczący, unikanie (~ 12 min)
+# renderowanie raportu; formatowanie, lint, testy
+uv run fraud-ae report && scripts/check.sh
+\end{verbatim}}
+
+\paragraph{Mapa artefaktów.}
+
+\begin{itemize}[nosep]
+  \item Rozdział~\ref{sec:data}: \texttt{data/processed*/data\_report.json}.
+  \item Rozdział~\ref{sec:model}: \texttt{runs/<run>/train\_summary.json}.
+  \item Rozdział~\ref{sec:scoring} (kolumny walidacyjne): \texttt{runs/<run>/threshold.json}.
+  \item Rozdziały~\ref{sec:protocol}--\ref{sec:results}: \texttt{runs/<run>/metrics.json}; \texttt{results/v1/comparison.md}
+    (wszystkie 21 przebiegów v1 w jednej tabeli).
+  \item Podrozdział~\ref{res:pooled}: \texttt{runs/ae/ae\_pooled/diagnostics.json}; \texttt{results/v2/v2\_protocol.md}.
+  \item Podrozdziały~\ref{res:ceiling}--\ref{res:labels}: \texttt{results/v2/v2\_unsupervised.md},
+    \texttt{results/v2/v2\_supervised.md}, \texttt{results/v2/v2\_few\_label.md}; \texttt{runs/supervised/sup\_<method>/folds.json} oraz
+    \texttt{few\_label.json}.
+  \item Podrozdział~\ref{res:robust}: \texttt{results/v2/v2\_robustness.json}.
+\end{itemize}
+
+\paragraph{Dokumentacja rozwoju.} Dziennik promptów z rozwoju wspomaganego przez sztuczną inteligencję znajduje się w
+pliku \texttt{report/prompt\_log.md}. Decyzje projektowe są zapisane w pliku \texttt{docs/en/ARCHITECTURE.md}.
+
+% ================================================================ bibliografia
+\renewcommand{\refname}{Bibliografia}
+\addcontentsline{toc}{section}{Bibliografia}
+\begin{thebibliography}{99}\small
+  \bibitem{ref:dal} A.~Dal~Pozzolo, O.~Caelen, R.~A.~Johnson, G.~Bontempi, ,,Calibrating probability with undersampling for
+    unbalanced classification'', \emph{IEEE Symposium Series on Computational Intelligence (SSCI)}, 2015, s.~159--166.
+  \bibitem{ref:kaggle} ULB Machine Learning Group, \emph{Credit Card Fraud Detection} dataset, Kaggle,
+    \url{https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud}.
+  \bibitem{ref:an} J.~An, S.~Cho, ,,Variational autoencoder based anomaly detection using reconstruction probability'',
+    \emph{Special Lecture on IE}, t.~2, nr~1, 2015, s.~1--18.
+  \bibitem{ref:sakurada} M.~Sakurada, T.~Yairi, ,,Anomaly detection using autoencoders with nonlinear dimensionality
+    reduction'', \emph{Proceedings of the MLSDA Workshop}, 2014, s.~4--11.
+  \bibitem{ref:liu} F.~T.~Liu, K.~M.~Ting, Z.-H.~Zhou, ,,Isolation Forest'', \emph{IEEE International Conference on Data
+    Mining (ICDM)}, 2008, s.~413--422.
+  \bibitem{ref:chandola} V.~Chandola, A.~Banerjee, V.~Kumar, ,,Anomaly detection: A survey'', \emph{ACM Computing Surveys},
+    t.~41, nr~3, 2009, s.~1--58.
+  \bibitem{ref:wilson} E.~B.~Wilson, ,,Probable inference, the law of succession, and statistical inference'',
+    \emph{Journal of the American Statistical Association}, t.~22, nr~158, 1927, s.~209--212.
+  \bibitem{ref:pytorch} PyTorch documentation, \url{https://pytorch.org/docs/}; scikit-learn documentation,
+    \url{https://scikit-learn.org/stable/}.
+  \bibitem{ref:ruff} L.~Ruff, R.~A.~Vandermeulen, N.~Görnitz, A.~Binder, E.~Müller, K.-R.~Müller, M.~Kloft, ,,Deep
+    semi-supervised anomaly detection'', \emph{International Conference on Learning Representations (ICLR)}, 2020.
+  \bibitem{ref:madry} A.~Madry, A.~Makelov, L.~Schmidt, D.~Tsipras, A.~Vladu, ,,Towards deep learning models resistant to
+    adversarial attacks'', \emph{International Conference on Learning Representations (ICLR)}, 2018.
+\end{thebibliography}
+
+\end{document}

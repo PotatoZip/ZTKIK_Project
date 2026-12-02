@@ -20,7 +20,7 @@ def test_all_shipped_configs_load(project_root):
 
 
 def test_no_time_ablation_has_29_inputs(project_root):
-    cfg = load_config(project_root / "configs" / "ablation_no_time.toml")
+    cfg = load_config(project_root / "configs" / "ablations" / "ablation_no_time.toml")
     assert cfg.data.n_features == 29
 
 
@@ -54,13 +54,13 @@ def test_invalid_configs_are_rejected(tmp_path, bad_toml):
 
 
 def test_phase8_configs_carry_their_method(project_root):
-    vae = load_config(project_root / "configs" / "v2_unsup_vae.toml")
+    vae = load_config(project_root / "configs" / "v2" / "v2_unsup_vae.toml")
     assert (
         vae.model.kind == "vae" and vae.score.method == "recon_prob" and vae.score.n_samples == 10
     )
-    hour = load_config(project_root / "configs" / "v2_unsup_by_hour.toml")
+    hour = load_config(project_root / "configs" / "v2" / "v2_unsup_by_hour.toml")
     assert hour.threshold.strategy == "quantile_by_hour" and hour.threshold.night_hours == (0, 6)
-    gmm = load_config(project_root / "configs" / "v2_unsup_latent_gmm8.toml")
+    gmm = load_config(project_root / "configs" / "v2" / "v2_unsup_latent_gmm8.toml")
     assert gmm.score.method == "latent_gmm" and gmm.score.gmm_components == 8
-    t80 = load_config(project_root / "configs" / "v2_unsup_train80.toml")
+    t80 = load_config(project_root / "configs" / "v2" / "v2_unsup_train80.toml")
     assert t80.data.legit_fractions == (0.8, 0.1, 0.1) and t80.data.fraud_val_fraction == 0.0

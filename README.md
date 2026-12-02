@@ -6,8 +6,8 @@ threshold chosen on legitimate validation data. Success criterion from the abstr
 **recall ≥ 85 % at false-positive rate < 1 %** on a held-out test set.
 
 * **Report: `report/report.md`** (rendered from `report/report_template.md` by `fraud-ae report`;
-  every number comes from a JSON artifact) · Abstract: `tmp.md` · Roadmap: `ROADMAP.md` ·
-  Design and decisions: `ARCHITECTURE.md` · Changelog: `report/CHANGELOG.md` · Prompt log:
+  every number comes from a JSON artifact) · Abstract: `docs/assignment.md` · Roadmap: `docs/en/ROADMAP.md` ·
+  Design and decisions: `docs/en/ARCHITECTURE.md` · Changelog: `report/CHANGELOG.md` · Prompt log:
   `report/prompt_log.md`
 * **Outcome in one line (v1, legit-only AE):** test recall **77.2 %** [71.5 %, 82.1 %] at FPR
   0.955 % – the FPR half of the criterion holds, the 85 % recall half does not, for the base
@@ -37,58 +37,58 @@ scripts/check.sh             # format check + lint + tests + version (the harden
 ```bash
 uv run fraud-ae prepare   --config configs/base.toml                      # 1. preprocessing
 uv run fraud-ae prepare   --config configs/base.toml --synthetic          #    same pipeline on a 2 k-row generated set
-uv run fraud-ae train     --config configs/base.toml --run runs/ae_base   # 2. train AE on legit rows (~30 s CPU)
-uv run fraud-ae train     --config configs/base.toml --run runs/ae_synthetic --synthetic --epochs 5   # smoke run
-uv run fraud-ae threshold --run runs/ae_base                              # 3. score val/test, threshold = val-legit quantile
-uv run fraud-ae threshold --run runs/ae_base --method mahalanobis --strategy youden   # variants (val only)
-uv run fraud-ae evaluate  --run runs/ae_base                              # 4. test-set metrics + CIs, meets_target, figures
-uv run fraud-ae baselines --config configs/base.toml                      # 5. PCA k=5/10/15 + Isolation Forest → runs/baseline_*
-uv run fraud-ae compare   --out results/comparison.md --figures-dir report/figures   #    table + figures from runs/*/metrics.json
+uv run fraud-ae train     --config configs/base.toml --run runs/ae/ae_base   # 2. train AE on legit rows (~30 s CPU)
+uv run fraud-ae train     --config configs/base.toml --run runs/ae/ae_synthetic --synthetic --epochs 5   # smoke run
+uv run fraud-ae threshold --run runs/ae/ae_base                              # 3. score val/test, threshold = val-legit quantile
+uv run fraud-ae threshold --run runs/ae/ae_base --method mahalanobis --strategy youden   # variants (val only)
+uv run fraud-ae evaluate  --run runs/ae/ae_base                              # 4. test-set metrics + CIs, meets_target, figures
+uv run fraud-ae baselines --config configs/base.toml                      # 5. PCA k=5/10/15 + Isolation Forest → runs/baselines/baseline_*
+uv run fraud-ae compare   --out results/v1/comparison.md --figures-dir report/figures   #    table + figures from runs/*/metrics.json
 uv run fraud-ae report                                                    # 6./11. render report/report.md (v1 + v2 sections) from the artifacts
-uv run fraud-ae all       --config configs/base.toml --run runs/ae_base   # phases 1-4 (--synthetic for the toy set)
-scripts/run_ablations.sh                                                  # every AE variant + baselines + comparison + report (≈ 10 min)
+uv run fraud-ae all       --config configs/base.toml --run runs/ae/ae_base   # phases 1-4 (--synthetic for the toy set)
+scripts/ablations/run_ablations.sh                                                  # every AE variant + baselines + comparison + report (≈ 10 min)
 
 # Roadmap v2, Phase 7 – pooled-fraud protocol (all 473 frauds in test), repeated splits, diagnosis
-uv run fraud-ae all       --config configs/v2_pooled.toml --run runs/ae_pooled                 # same model, measured on 473 frauds
-uv run fraud-ae prepare   --config configs/v2_pooled.toml --data-seed 0                        # re-drawn legit split → data/processed_pooled_dseed0
-uv run fraud-ae train     --config configs/v2_pooled.toml --run runs/ae_pooled_dseed0 --data-seed 0   # threshold/evaluate follow the snapshot
-uv run fraud-ae baselines --config configs/v2_pooled.toml --suffix _pooled                     # → runs/baseline_*_pooled (v1 baselines untouched)
-uv run fraud-ae diagnose  --run runs/ae_pooled --against runs/baseline_pca_k15_pooled runs/baseline_iforest_pooled   # 7. missed-fraud profile + bounds
-uv run fraud-ae compare   --runs runs/ae_pooled runs/ae_pooled_dseed0 --out results/v2_protocol.md --figure-prefix v2_protocol_
-scripts/run_v2_protocol.sh                                                # all of the above: 6 splits, 6 AE runs, baselines, diagnosis, table (≈ 5 min)
+uv run fraud-ae all       --config configs/v2/v2_pooled.toml --run runs/ae/ae_pooled                 # same model, measured on 473 frauds
+uv run fraud-ae prepare   --config configs/v2/v2_pooled.toml --data-seed 0                        # re-drawn legit split → data/processed/pooled_dseed0
+uv run fraud-ae train     --config configs/v2/v2_pooled.toml --run runs/ae/ae_pooled_dseed0 --data-seed 0   # threshold/evaluate follow the snapshot
+uv run fraud-ae baselines --config configs/v2/v2_pooled.toml --suffix _pooled                     # → runs/baselines/baseline_*_pooled (v1 baselines untouched)
+uv run fraud-ae diagnose  --run runs/ae/ae_pooled --against runs/baselines/baseline_pca_k15_pooled runs/baselines/baseline_iforest_pooled   # 7. missed-fraud profile + bounds
+uv run fraud-ae compare   --runs runs/ae/ae_pooled runs/ae/ae_pooled_dseed0 --out results/v2/v2_protocol.md --figure-prefix v2_protocol_
+scripts/v2/run_v2_protocol.sh                                                # all of the above: 6 splits, 6 AE runs, baselines, diagnosis, table (≈ 5 min)
 
 # Roadmap v2, Phase 8 – unsupervised ceiling (legit-only candidates, pooled protocol)
-uv run fraud-ae all --config configs/v2_unsup_vae.toml        --run runs/ae_vae_dseed0        --data-seed 0   # VAE, score = reconstruction probability
-uv run fraud-ae all --config configs/v2_unsup_latent_gmm4.toml --run runs/ae_latent_gmm4_dseed0 --data-seed 0   # z(log MSE) + z(latent GMM NLL)
-uv run fraud-ae all --config configs/v2_unsup_by_hour.toml    --run runs/ae_by_hour_dseed0    --data-seed 0   # night/day legit quantiles
-uv run fraud-ae all --config configs/v2_unsup_train80.toml    --run runs/ae_train80_dseed0    --data-seed 0   # legit 80/10/10
-uv run fraud-ae threshold --run runs/ae_pooled --strategy quantile_by_hour                    # strategies/methods are also overrides
-scripts/run_v2_unsupervised.sh                                            # all candidates on data seed 0, pre-registered pick, confirmation on seeds 1–4 (≈ 8 min)
+uv run fraud-ae all --config configs/v2/v2_unsup_vae.toml        --run runs/ae/ae_vae_dseed0        --data-seed 0   # VAE, score = reconstruction probability
+uv run fraud-ae all --config configs/v2/v2_unsup_latent_gmm4.toml --run runs/ae/ae_latent_gmm4_dseed0 --data-seed 0   # z(log MSE) + z(latent GMM NLL)
+uv run fraud-ae all --config configs/v2/v2_unsup_by_hour.toml    --run runs/ae/ae_by_hour_dseed0    --data-seed 0   # night/day legit quantiles
+uv run fraud-ae all --config configs/v2/v2_unsup_train80.toml    --run runs/ae/ae_train80_dseed0    --data-seed 0   # legit 80/10/10
+uv run fraud-ae threshold --run runs/ae/ae_pooled --strategy quantile_by_hour                    # strategies/methods are also overrides
+scripts/v2/run_v2_unsupervised.sh                                            # all candidates on data seed 0, pre-registered pick, confirmation on seeds 1–4 (≈ 8 min)
 
-# Roadmap v2, Phase 9 – labelled frauds inside the model, 5-fold out-of-fold (needs runs/ae_pooled)
-uv run fraud-ae supervised --config configs/v2_supervised.toml                                # 8 methods × {25, 50, 100, all} labels → runs/sup_<method>
-uv run fraud-ae supervised --config configs/v2_supervised.toml --methods hgb logreg --budgets 50   # a subset
-uv run fraud-ae semi       --config configs/v2_supervised.toml --ae-run runs/ae_pooled         # only the fine-tuned AEs (neg_ae, sad_ae)
-uv run fraud-ae few-label  --runs runs/sup_hgb runs/sup_neg_ae --reference runs/ae_pooled      # few-label table + figure
-uv run fraud-ae compare    --runs runs/ae_pooled runs/sup_* --out results/v2_supervised.md --figure-prefix v2_sup_
-scripts/run_v2_supervised.sh                                              # all of the above (≈ 25 min)
+# Roadmap v2, Phase 9 – labelled frauds inside the model, 5-fold out-of-fold (needs runs/ae/ae_pooled)
+uv run fraud-ae supervised --config configs/v2/v2_supervised.toml                                # 8 methods × {25, 50, 100, all} labels → runs/supervised/sup_<method>
+uv run fraud-ae supervised --config configs/v2/v2_supervised.toml --methods hgb logreg --budgets 50   # a subset
+uv run fraud-ae semi       --config configs/v2/v2_supervised.toml --ae-run runs/ae/ae_pooled         # only the fine-tuned AEs (neg_ae, sad_ae)
+uv run fraud-ae few-label  --runs runs/supervised/sup_hgb runs/supervised/sup_neg_ae --reference runs/ae/ae_pooled      # few-label table + figure
+uv run fraud-ae compare    --runs runs/ae/ae_pooled runs/supervised/sup_* --out results/v2/v2_supervised.md --figure-prefix v2_sup_
+scripts/v2/run_v2_supervised.sh                                              # all of the above (≈ 25 min)
 
-# Roadmap v2, Phase 10 – robustness of the winners (needs runs/ae_pooled, runs/ae_temporal, runs/sup_hgb, runs/sup_neg_ae)
-uv run fraud-ae supervised --config configs/v2_supervised.toml --methods hgb neg_ae --budgets --seed 0 --suffix _seed0   # model-seed run (all labels)
-uv run fraud-ae supervised --config configs/v2_supervised.toml --methods hgb neg_ae --budgets --data-seed 0 --ae-run runs/ae_pooled_dseed0   # data-seed run
-uv run fraud-ae robustness --config configs/v2_supervised.toml --out results/v2_robustness.md --figures-dir report/figures   # 9. rolling threshold, variance, evasion probe
-scripts/run_v2_robustness.sh                                              # 4 model seeds + 5 data seeds × {hgb, neg_ae}, then the report (≈ 12 min)
+# Roadmap v2, Phase 10 – robustness of the winners (needs runs/ae/ae_pooled, runs/ae/ae_temporal, runs/supervised/sup_hgb, runs/supervised/sup_neg_ae)
+uv run fraud-ae supervised --config configs/v2/v2_supervised.toml --methods hgb neg_ae --budgets --seed 0 --suffix _seed0   # model-seed run (all labels)
+uv run fraud-ae supervised --config configs/v2/v2_supervised.toml --methods hgb neg_ae --budgets --data-seed 0 --ae-run runs/ae/ae_pooled_dseed0   # data-seed run
+uv run fraud-ae robustness --config configs/v2/v2_supervised.toml --out results/v2/v2_robustness.md --figures-dir report/figures   # 9. rolling threshold, variance, evasion probe
+scripts/v2/run_v2_robustness.sh                                              # 4 model seeds + 5 data seeds × {hgb, neg_ae}, then the report (≈ 12 min)
 ```
 
 **Reproduce the whole study from a clean checkout** (CPU, ≈ 10 min): `uv sync --group dev`,
-place `dataset.zip`, then `uv run fraud-ae all --config configs/base.toml --run runs/ae_base`
-followed by `scripts/run_ablations.sh`. The last step rewrites `results/comparison.md`,
+place `dataset.zip`, then `uv run fraud-ae all --config configs/base.toml --run runs/ae/ae_base`
+followed by `scripts/ablations/run_ablations.sh`. The last step rewrites `results/v1/comparison.md`,
 `report/figures/*` and `report/report.md`; `uv run pytest` then verifies that the committed
 report equals what the artifacts render to.
 
 `prepare` writes `data/processed/{splits.npz, scaler.joblib, feature_names.json, data_report.json}`
 and the EDA figures to `report/figures/eda_*.png`; `--synthetic` writes to
-`data/processed_synthetic/` instead so the real artifacts are never overwritten.
+`data/processed/synthetic/` instead so the real artifacts are never overwritten.
 
 Each run directory contains `config.toml` (snapshot; the *effective* config if `--epochs` /
 `--seed` / `--data-seed` overrides were used), `model.pt` (best checkpoint), `history.csv`,
@@ -103,19 +103,39 @@ for the first time by `evaluate`.
 ## Layout
 
 ```
-configs/        TOML experiments (base + ablations: latent size, no time feature, score method, BatchNorm, temporal split;
-                v2_pooled / v2_literature: Roadmap v2 measurement protocol; v2_unsup_*: Phase 8 candidates;
-                v2_supervised: Phase 9 methods and fixed hyper-parameters)
-scripts/        run_ablations.sh (every v1 run, baselines, comparison, report), run_v2_protocol.sh (Phase 7),
-                run_v2_unsupervised.sh (Phase 8), run_v2_supervised.sh (Phase 9), run_v2_robustness.sh (Phase 10), check.sh
-src/fraud_ae/   package: config, data, synthetic, model, train, scoring, threshold, evaluate, baselines, diagnose,
-                supervised, semi, robustness, plots, report, cli
-tests/          pytest suite on the synthetic creditcard-like frame from fraud_ae.synthetic
-data/           raw/ (extracted CSV) and processed/ (splits, scaler, data_report.json) – git-ignored
-runs/           one directory per experiment – git-ignored
-results/        comparison.md, ablations_phase4.md, v2_protocol.md, v2_unsupervised.md, v2_supervised.md,
-                v2_few_label.md, v2_robustness.md + .json – generated from runs/* (tracked)
-report/         report.md (rendered), report_template.md (source of truth), CHANGELOG.md, prompt_log.md, figures/
+README.md  LICENSE  pyproject.toml  uv.lock          entry point, licence, packaging (installs the `fraud-ae` CLI)
+docs/
+  assignment.md                 the course assignment (project 12 brief)
+  en/                           ARCHITECTURE.md (design + ADRs), ROADMAP.md (v1 / v2 plan and outcomes)
+  pl/                           Polish translation of README, ARCHITECTURE, ROADMAP, report, results
+configs/
+  base.toml                     default experiment (random split, MSE score, latent 5)
+  ablations/                    ablation_*.toml: latent size, no time feature, score method, BatchNorm, temporal split
+  v2/                           v2_pooled / v2_literature: v2 measurement protocol; v2_unsup_*: Phase 8 candidates;
+                                v2_supervised: Phase 9 methods and fixed hyper-parameters
+scripts/
+  check.sh                      hardening gate: ruff, pytest, CLI smoke
+  ablations/run_ablations.sh    every v1 run, baselines, comparison
+  v2/run_v2_*.sh                protocol (7), unsupervised (8), supervised (9), robustness (10)
+  migrate_layout.py             one-off migration of runs/ and data/ to this layout (kept for reference)
+src/fraud_ae/
+  cli.py  config.py             `fraud-ae` entry point; frozen dataclass configs + run-family helper
+  dataset/                      data (Phase 1 pipeline, splits), synthetic (toy frame for tests)
+  models/                       model (AE / VAE), train, baselines (PCA, iForest), supervised, semi (fine-tuned AEs)
+  scoring/                      scoring (residual / latent scores), threshold (quantile, hour-segmented, ...)
+  evaluation/                   evaluate (metrics, CIs), diagnose (missed frauds), robustness (rolling, variance, evasion)
+  reporting/                    plots (all figures), report (template renderer)
+tests/                          pytest suite on the synthetic creditcard-like frame (fraud_ae.dataset.synthetic)
+data/
+  raw/                          extracted CSV (git-ignored)
+  processed/<variant>/          splits, scaler, data_report.json per variant: base, pooled, pooled_dseed<N>, pooled80_dseed<N>,
+                                literature, no_time, temporal, *_synthetic (git-ignored)
+runs/{ae,baselines,supervised}/<run>   one directory per experiment, grouped by run-name prefix – git-ignored
+results/
+  v1/                           comparison.md, ablations_phase4.md
+  v2/                           v2_protocol / v2_unsupervised / v2_supervised / v2_few_label / v2_robustness (.md, .json)
+report/                         report.md (rendered), report_template.md (source of truth), CHANGELOG.md, prompt_log.md,
+                                figures/ (PNG), latex/ (report.tex + PDF)
 ```
 
 ## Status
@@ -123,7 +143,7 @@ report/         report.md (rendered), report_template.md (source of truth), CHAN
 v1 (Phases 0–6, milestone M3, submission package) is done; the report in `report/report.md`
 is that deliverable. **Roadmap v2** (Phases 7–11: pooled-fraud protocol, unsupervised ceiling,
 fully supervised classifiers alongside a weakly-supervised AE and hybrid, robustness, report
-v2) – the plan for reaching the 85 % / 1 % criterion – is in `ROADMAP.md`. **Phase 7** (milestone
+v2) – the plan for reaching the 85 % / 1 % criterion – is in `docs/en/ROADMAP.md`. **Phase 7** (milestone
 M4): the same autoencoder measured on all 473 frauds reaches **80.8 %** [77.0 %, 84.1 %] at FPR
 0.955 % (80.5 % ± 1.0 % over five legit splits), and the diagnosis confirms that the 91 missed
 frauds are indistinguishable from legitimate rows by reconstruction error. **Phase 8** (version
@@ -143,7 +163,7 @@ L2 budget of 12 standardised units, more than half of a fraud's distance to the 
 study plus Sections 6.8–6.11 (pooled protocol and diagnosis, legit-only ceiling, labels inside
 the model, robustness), abstract and conclusions rewritten around what labels buy, every number
 rendered from the artifacts. **The project is complete**; the one-table summary is the Phase 11
-outcome in `ROADMAP.md`. The sections below are the per-phase working notes; every change is in
+outcome in `docs/en/ROADMAP.md`. The sections below are the per-phase working notes; every change is in
 `report/CHANGELOG.md`.
 
 ### Phase 1 – data (`fraud-ae prepare`, seed 42)
@@ -165,7 +185,7 @@ outcome in `ROADMAP.md`. The sections below are the per-phase working notes; eve
   seeded split reproducible, scaler statistics equal train statistics, no duplicate rows across
   splits, sha256 mismatch rejected, artifact round-trip.
 
-### Phase 2 – training (`fraud-ae train --run runs/ae_base`, seed 42)
+### Phase 2 – training (`fraud-ae train --run runs/ae/ae_base`, seed 42)
 
 | | |
 |---|---|
@@ -180,7 +200,7 @@ creeping down, so a longer schedule is a candidate for the Phase 4 ablations. Fi
 identical losses in `history.csv` (only the wall-clock `seconds` column differs) and a
 byte-identical `model.pt` (unit-tested on the synthetic split and checked on the real data).
 
-### Phase 3 – scoring and threshold (`fraud-ae threshold --run runs/ae_base`)
+### Phase 3 – scoring and threshold (`fraud-ae threshold --run runs/ae/ae_base`)
 
 Scores are computed from the reconstruction residual `x − AE(x)`; the calibration statistics for
 the non-plain methods come from legitimate validation rows only. The primary threshold is the
@@ -198,7 +218,7 @@ The semi-supervised strategies (`youden`, `max_f1`) use val fraud labels and are
 comparison only: Youden lands at 2.1–2.5 % FPR (87 % recall), max-F1 at ≈ 0.2 % FPR (74–77 %
 recall). Figure: `report/figures/score_histogram_val_ae_base.png`.
 
-### Phase 4 – evaluation on the test set (`fraud-ae evaluate --run runs/ae_base`, milestone M2)
+### Phase 4 – evaluation on the test set (`fraud-ae evaluate --run runs/ae/ae_base`, milestone M2)
 
 The threshold is the one chosen on validation data in Phase 3 (1.862, `mse`); test labels are
 read here for the first time. Intervals are Wilson 95 %; the 1 000-sample stratified bootstrap
@@ -219,7 +239,7 @@ near 7 % FPR: roughly a fifth of the test frauds reconstruct as well as legitima
 no threshold fixes that. The largest fraud/legit residual ratios are on V17, V14, V12, V10 and
 V16. Figures: `report/figures/{roc_pr,recall_vs_fpr,threshold_sweep,score_histogram,per_feature_residuals}_test_ae_base.png`.
 
-**Decision gate** (`scripts/run_ablations.sh`, full table in `results/ablations_phase4.md`,
+**Decision gate** (`scripts/ablations/run_ablations.sh`, full table in `results/v1/ablations_phase4.md`,
 one run directory per row, threshold always the 0.9 % val-legit quantile):
 
 | Variant | Val recall | Test FPR | Test recall [95 %] |
@@ -243,7 +263,7 @@ than tuning further on the test set.
 PCA(k) reconstruction error and a 200-tree Isolation Forest are fitted on the same 169 952
 legitimate training rows, thresholded with the same 0.9 % val-legit quantile and scored by the
 same evaluator, so every row below is one `runs/<name>/metrics.json`. Full table with ROC/PR-AUC,
-oracle recall at 1 % FPR and precision: `results/comparison.md`; figures
+oracle recall at 1 % FPR and precision: `results/v1/comparison.md`; figures
 `report/figures/comparison_recall.png` and `report/figures/seed_variance.png`.
 
 | Model (random split, 237 test frauds) | ROC-AUC | Test FPR | Test recall [Wilson 95 %] |
@@ -263,7 +283,7 @@ oracle recall at 1 % FPR and precision: `results/comparison.md`; figures
 * Seed variance (`ae_base`, seeds 0–3 and 42): val recall 83.7 % ± 0.6 %, test recall
   76.5 % ± 0.6 % (75.9–77.2 %). The val–test gap of 7 pp is therefore systematic, not seed noise.
 
-**Temporal split** (`configs/ablation_temporal.toml`: train on the earliest 60 % of legitimate
+**Temporal split** (`configs/ablations/ablation_temporal.toml`: train on the earliest 60 % of legitimate
 traffic, validate on the next 20 %, test on the last 20 %; frauds keep their own time, 342 of
 473 fall into the training window and are dropped → 57 val / 74 test frauds):
 
@@ -281,15 +301,15 @@ oracle 1 % FPR); the ranking itself is as good as on the random split. Intervals
 ### Phase 6 – hardening and report (`fraud-ae report`, `scripts/check.sh`)
 
 * `report/report.md` is **rendered** from `report/report_template.md`: every number is a
-  placeholder such as `{{ ${runs/ae_base:at_threshold.recall} | pct1 }}` resolved from
+  placeholder such as `{{ ${runs/ae/ae_base:at_threshold.recall} | pct1 }}` resolved from
   `metrics.json`, `threshold.json`, `train_summary.json` or `data_report.json`
-  (`src/fraud_ae/report.py`; simple arithmetic and `mean/std/min/max` across runs are allowed,
+  (`src/fraud_ae/reporting/report.py`; simple arithmetic and `mean/std/min/max` across runs are allowed,
   e.g. the seed-variance table). Edit the template, not the report.
 * `tests/test_report.py` checks the placeholder engine, that the template only references
   artifact locations, and – when the real runs are present – that the committed `report.md`
   is byte-identical to what the artifacts render to. `scripts/check.sh` runs format check,
   lint and the full suite (109 tests).
-* The report follows the outline in `ROADMAP.md`: problem and threat model with the precision
+* The report follows the outline in `docs/en/ROADMAP.md`: problem and threat model with the precision
   consequence of the criterion, data and leakage controls, model, threshold, evaluation
   protocol, results (primary verdict, ranking analysis, ablations, seed variance, baselines,
   temporal split, per-feature residuals), discussion, limitations, conclusions,
@@ -299,19 +319,19 @@ oracle 1 % FPR); the ranking itself is as good as on the random split. Intervals
 
 * **Why a new protocol.** The v1 threshold is a quantile of *legitimate* validation scores, so
   holding half of the frauds back in validation bought nothing and cost half the sample.
-  `configs/v2_pooled.toml` sets `fraud_val_fraction = 0`: validation is legit-only, every fraud
+  `configs/v2/v2_pooled.toml` sets `fraud_val_fraction = 0`: validation is legit-only, every fraud
   is a test fraud. With the same data seed the legit split and therefore the trained model are
-  identical to `runs/ae_base` (the checkpoints are byte-identical) – only the measurement
+  identical to `runs/ae/ae_base` (the checkpoints are byte-identical) – only the measurement
   changes.
-* **Result on 473 frauds** (`runs/ae_pooled`): recall **80.8 %** [77.0 %, 84.1 %] at FPR
+* **Result on 473 frauds** (`runs/ae/ae_pooled`): recall **80.8 %** [77.0 %, 84.1 %] at FPR
   0.955 % (TP 382, FP 541; the criterion needs 403). The v1 val half (84.3 %) and test half
   (77.2 %) were two draws of this one number. Five legit splits (`--data-seed 0–3` plus the
   config seed) give 79.7–82.0 %, mean 80.5 % ± 1.0 %; one split lands at FPR 1.008 %, so the
   0.9 % margin only just covers split variance. The literature protocol (no dedupe, 492 frauds
-  in test, `configs/v2_literature.toml`) gives 82.3 % [78.7 %, 85.4 %] at 0.865 % FPR. Pooled
+  in test, `configs/v2/v2_literature.toml`) gives 82.3 % [78.7 %, 85.4 %] at 0.865 % FPR. Pooled
   baselines: PCA k = 15 73.2 %, k = 10 61.5 %, k = 5 60.5 %, Isolation Forest 57.5 %. Table:
-  `results/v2_protocol.md`, figures `report/figures/v2_protocol_*.png`.
-* **Diagnosis** (`runs/ae_pooled/diagnostics.json`, `report/figures/missed_frauds_ae_pooled.png`):
+  `results/v2/v2_protocol.md`, figures `report/figures/v2_protocol_*.png`.
+* **Diagnosis** (`runs/ae/ae_pooled/diagnostics.json`, `report/figures/missed_frauds_ae_pooled.png`):
   the 91 missed frauds score at the 84th percentile of legit scores (threshold: 99.1st), have
   small amounts (median 4.49 vs 12.31 detected / 22.51 legit), are spread over the day, and sit
   near zero on the features that make the other frauds obvious (V17, V14, V12, V10, V16:
@@ -321,19 +341,19 @@ oracle 1 % FPR); the ranking itself is as good as on the random split. Intervals
 * **Tooling.** `--data-seed N` on `prepare` / `train` / `baselines` / `all` (override recorded in
   the run's effective config, so `threshold` / `evaluate` follow it), `baselines --suffix`,
   `compare --figure-prefix` with "Data seed" and "Test frauds" columns and `_dseed<n>` families,
-  `fraud-ae diagnose --run R --against B…` (`src/fraud_ae/diagnose.py`), `scripts/run_v2_protocol.sh`.
-  The run directories (`runs/ae_pooled*`, `runs/ae_literature`, `runs/baseline_*_pooled`) and the
-  split directories (`data/processed_pooled*`, `data/processed_literature`) are git-ignored and
+  `fraud-ae diagnose --run R --against B…` (`src/fraud_ae/evaluation/diagnose.py`), `scripts/v2/run_v2_protocol.sh`.
+  The run directories (`runs/ae/ae_pooled*`, `runs/ae/ae_literature`, `runs/baselines/baseline_*_pooled`) and the
+  split directories (`data/processed/pooled*`, `data/processed/literature`) are git-ignored and
   regenerated by the script in ≈ 5 min. 122 tests.
 * **Gate G7:** pooled `meets_target` is false and no unsupervised combination exceeds ≈ 82 % →
   Phase 8 (unsupervised ceiling) is next, measured under the pooled protocol.
 
-### Phase 8 – unsupervised ceiling (`configs/v2_unsup_*.toml`, `scripts/run_v2_unsupervised.sh`)
+### Phase 8 – unsupervised ceiling (`configs/v2/v2_unsup_*.toml`, `scripts/v2/run_v2_unsupervised.sh`)
 
 Four legit-only ideas, each one config under the pooled protocol, selected by a pre-registered
 rule that the script applies mechanically: every candidate runs on data seed 0, the best one
 (highest pooled recall with FPR < 1 %) is re-run on data seeds 1–4 next to the base AE, nothing
-is re-picked afterwards. Table: `results/v2_unsupervised.md`; figures
+is re-picked afterwards. Table: `results/v2/v2_unsupervised.md`; figures
 `report/figures/v2_unsup_{comparison_recall,seed_variance}.png`.
 
 | Candidate (data seed 0; base AE 79.7 %) | What changes | Test recall [95 %] at FPR |
@@ -372,7 +392,7 @@ every run directory). The fold-*k* model is fitted on all 169 952 training legit
 the legit validation rows (never a fraud label), and scores only the fold-*k* validation and
 test rows; scores are divided by the fold threshold, so every run holds out-of-fold scores with
 the common threshold 1.0 and the ordinary evaluator gives the pooled recall with its Wilson
-interval. Hyper-parameters are fixed in `configs/v2_supervised.toml`; nothing is tuned on a
+interval. Hyper-parameters are fixed in `configs/v2/v2_supervised.toml`; nothing is tuned on a
 held-out fold. Every method is also run with 25 / 50 / 100 labelled frauds per training fold.
 
 | Method (out-of-fold, all labels, 473 frauds) | Recall [Wilson 95 %] | FPR | 25 / 50 / 100 labels |
@@ -389,7 +409,7 @@ held-out fold. Every method is also run with 25 / 50 / 100 labelled frauds per t
 
 * **Criterion met** (milestone M5): all eight methods exceed 85 % recall at FPR < 1 % with
   all labels; four keep the whole interval above 85 %. The AE itself, warm-started from
-  `runs/ae_pooled` and fine-tuned for 20 epochs with a margin loss on the labelled frauds,
+  `runs/ae/ae_pooled` and fine-tuned for 20 epochs with a margin loss on the labelled frauds,
   crosses the line at 87.3 %.
 * **What labels buy / what the AE buys.** Labels: +8.8 pp for the best classifier and
   +6.5 pp for the AE; 25 labels per fold already give +1 to +3 pp for tree models and the
@@ -397,22 +417,22 @@ held-out fold. Every method is also run with 25 / 50 / 100 labelled frauds per t
   classifiers need ≥ 100 labels to beat the legit-only AE at all. The AE as an extra feature
   changes gradient boosting by +0.4 pp at all labels and nothing or less at smaller budgets,
   and costs the linear model 0.6–4 pp: once labels exist the residual adds nothing measurable.
-* **Files.** `src/fraud_ae/supervised.py` (folds, protocol, classifiers, hybrid features, run
-  writer, few-label table), `src/fraud_ae/semi.py` (fine-tuning with margin / Deep-SAD loss),
-  `configs/v2_supervised.toml`, `scripts/run_v2_supervised.sh` (≈ 25 min), tracked outputs
-  `results/v2_supervised.md`, `results/v2_few_label.md`,
+* **Files.** `src/fraud_ae/models/supervised.py` (folds, protocol, classifiers, hybrid features, run
+  writer, few-label table), `src/fraud_ae/models/semi.py` (fine-tuning with margin / Deep-SAD loss),
+  `configs/v2/v2_supervised.toml`, `scripts/v2/run_v2_supervised.sh` (≈ 25 min), tracked outputs
+  `results/v2/v2_supervised.md`, `results/v2/v2_few_label.md`,
   `report/figures/{v2_few_label,v2_sup_comparison_recall}.png`. Run directories
-  `runs/sup_<method>` are git-ignored. 147 tests.
+  `runs/supervised/sup_<method>` are git-ignored. 147 tests.
 * **Review.** The diff was reviewed independently before the numbers were final; the fixes
   (few-label budget skip, `semi` method restriction, bounded Deep-SAD term with divergence
   guard, dropped partial batches, float64 MLP probabilities, per-fold FPR warning) are in, the
   affected methods were re-run, and the remaining caveat – AE residuals of the training legit
-  rows are in-sample, train MSE 0.418 vs val 0.420 – is documented in `ARCHITECTURE.md`.
+  rows are in-sample, train MSE 0.418 vs val 0.420 – is documented in `docs/en/ARCHITECTURE.md`.
 
 ### Phase 10 – robustness and deployment realism (`fraud-ae robustness`)
 
 **Protocol.** Three checks on the Phase 9 winners (`hgb`, `neg_ae`) and the legit-only AE,
-written to `results/v2_robustness.md` / `.json`: (1) rolling-origin validation on the Phase 5
+written to `results/v2/v2_robustness.md` / `.json`: (1) rolling-origin validation on the Phase 5
 temporal split – the models see the first 60 % of traffic (the supervised ones also its 342
 frauds), the last 40 % is cut into 8 windows of equal legit count (≈ 14 k rows), window 0
 calibrates the fixed threshold and windows 1–7 (123 frauds) are scored with that threshold, with
@@ -437,7 +457,7 @@ score inside an L2 ball, over a budget grid of 0.1–24 standardised units.
   Re-estimating the quantile on the previous window removes the systematic part for all three
   models; the remaining per-window spread (± 0.3 pp) is what binomial noise on 14 k legit rows
   allows, so the roadmap's "every window inside a 0.2-pp band" was not reachable and is
-  restated as "mean inside the band" (`ROADMAP.md`, Phase 10 outcome).
+  restated as "mean inside the band" (`docs/en/ROADMAP.md`, Phase 10 outcome).
 * **No campaign overfitting on the point estimate.** Trained on the frauds of the first 60 %
   of traffic, both winners catch 85.4 % of the later frauds, 8 pp above the legit-only AE on the
   same rows – with a wide interval (123 frauds).
@@ -448,10 +468,10 @@ score inside an L2 ball, over a budget grid of 0.1–24 standardised units.
   median budget of 12 standardised units and moves V17, V14, V12, V16, V10 and V11 – the
   components that separate frauds in the first place; one unit frees 1.6 % of the detected
   frauds. White-box and without feasibility constraints: an upper bound on attacker power
-  (`ARCHITECTURE.md`, ADR 37).
-* **Files.** `src/fraud_ae/robustness.py`, `plots.rolling_fpr` / `plots.evasion`,
-  `fraud-ae robustness` (`supervised` / `semi` gained `--seed`), `scripts/run_v2_robustness.sh`
-  (≈ 12 min), tracked `results/v2_robustness.{md,json}` and
+  (`docs/en/ARCHITECTURE.md`, ADR 37).
+* **Files.** `src/fraud_ae/evaluation/robustness.py`, `plots.rolling_fpr` / `plots.evasion`,
+  `fraud-ae robustness` (`supervised` / `semi` gained `--seed`), `scripts/v2/run_v2_robustness.sh`
+  (≈ 12 min), tracked `results/v2/v2_robustness.{md,json}` and
   `report/figures/v2_{rolling_fpr,evasion}.png`; the 18 variance run directories are
   git-ignored. 153 tests.
 * **Review.** Independent code review of the diff (nine findings, fixed before the final run):
@@ -470,6 +490,6 @@ score inside an L2 ball, over a budget grid of 0.1–24 standardised units.
   6.11 (rolling threshold, variance, evasion), Figures 11–15, a "what labels buy" discussion,
   measured drift and evasion in the limitations, seven conclusions and the v2 reproduction
   commands; the abstract now states the v1, pooled, labelled and robustness numbers.
-* Placeholders may read tracked `results/*.json` as well as `runs/` and `data/processed*`
-  (`results/v2_robustness.json` feeds Section 6.11); the test that the committed report equals
+* Placeholders may read tracked `results/*.json` as well as `runs/` and `data/processed/*`
+  (`results/v2/v2_robustness.json` feeds Section 6.11); the test that the committed report equals
   a fresh render is unchanged and green. 153 tests, version 2.0.0.

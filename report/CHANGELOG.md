@@ -2,11 +2,20 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the project phases in
-`ROADMAP.md`. Dates are the dates of the work sessions.
+`docs/en/ROADMAP.md`. Dates are the dates of the work sessions.
 
 ## [Unreleased]
 
-Nothing planned – Roadmap v1 and v2 are complete (milestone M6).
+### Changed
+- Repository layout regrouped (no behaviour change; every rendered number is identical):
+  docs → `docs/{en,pl}` (+ `docs/assignment.md`, formerly `tmp.md`); `configs/{ablations,v2}/`,
+  `scripts/{ablations,v2}/`, `results/{v1,v2}/`; `data/processed/<variant>/` (base = former
+  `data/processed`); `runs/{ae,baselines,supervised}/<run>`; `src/fraud_ae` split into
+  `dataset/`, `models/`, `scoring/`, `evaluation/`, `reporting/`. `scripts/migrate_layout.py`
+  moves existing gitignored artifacts and rewrites the paths stored in them. Entries below keep
+  the paths of their time.
+
+Nothing else planned – Roadmap v1 and v2 are complete (milestone M6).
 
 ## [2.0.0] – 2026-11-10 – Roadmap v2 Phase 11: report v2 (milestone M6)
 

@@ -23,6 +23,18 @@ SCORE_METHODS = ("mse", "standardized", "mahalanobis", "recon_prob", "latent_gmm
 THRESHOLD_STRATEGIES = ("quantile", "youden", "max_f1", "quantile_by_hour")
 
 
+# runs/ is grouped by family; the name keeps its prefix (runs/ae/ae_base, runs/supervised/sup_hgb)
+RUN_FAMILIES = {"ae_": "ae", "baseline_": "baselines", "sup_": "supervised"}
+
+
+def run_subdir(name: str) -> str:
+    """Family folder under ``runs/`` for a run name, by its prefix (``ae_*`` → ``ae``)."""
+    for prefix, folder in RUN_FAMILIES.items():
+        if name.startswith(prefix):
+            return folder
+    raise ValueError(f"run name {name!r} has none of the prefixes {tuple(RUN_FAMILIES)}")
+
+
 class ConfigError(ValueError):
     """Raised when a configuration value is missing or invalid."""
 
@@ -31,7 +43,7 @@ class ConfigError(ValueError):
 class DataConfig:
     zip_path: str = "dataset.zip"
     raw_csv: str = "data/raw/creditcard.csv"
-    processed_dir: str = "data/processed"
+    processed_dir: str = "data/processed/base"
     expected_sha256: str = ""
     drop_duplicates: bool = True
     log_amount: bool = True
@@ -112,7 +124,9 @@ class SupervisedConfig:
     fold_seed: int = 42
     budgets: tuple[int, ...] = (25, 50, 100)  # labelled frauds per training fold; "all" is implicit
     methods: tuple[str, ...] = SUPERVISED_METHODS
-    ae_run: str = "runs/ae_pooled"  # legit-only AE for the hybrid features and the fine-tuned AEs
+    ae_run: str = (
+        "runs/ae/ae_pooled"  # legit-only AE for the hybrid features and the fine-tuned AEs
+    )
     undersample_ratio: int = 20  # hgb_under: legit rows kept per labelled fraud
     hgb_max_iter: int = 200
     hgb_learning_rate: float = 0.1

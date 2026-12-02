@@ -5,10 +5,10 @@ import numpy as np
 import pytest
 import torch
 
-from fraud_ae import scoring as sc
 from fraud_ae.config import ModelConfig, ScoreConfig
-from fraud_ae.model import build_model
-from fraud_ae.train import mse_per_sample
+from fraud_ae.models.model import build_model
+from fraud_ae.models.train import mse_per_sample
+from fraud_ae.scoring import scoring as sc
 
 
 @pytest.fixture
@@ -96,8 +96,8 @@ def test_scores_round_trip(tmp_path):
 def test_trained_model_separates_synthetic_frauds(method, tmp_path, synthetic_splits):
     """Every score method must rank synthetic frauds above most legit rows after training."""
     from fraud_ae.config import Config, DataConfig, ThresholdConfig, TrainConfig
-    from fraud_ae.threshold import choose_threshold
-    from fraud_ae.train import train
+    from fraud_ae.models.train import train
+    from fraud_ae.scoring.threshold import choose_threshold
 
     cfg = Config(
         data=DataConfig(zip_path=""),
@@ -169,7 +169,7 @@ def test_trained_vae_separates_synthetic_frauds(tmp_path, synthetic_splits):
     from sklearn.metrics import roc_auc_score
 
     from fraud_ae.config import Config, TrainConfig
-    from fraud_ae.train import train
+    from fraud_ae.models.train import train
 
     sp = synthetic_splits
     cfg = Config(model=ModelConfig(kind="vae"), train=TrainConfig(epochs=25, patience=10))
@@ -180,7 +180,7 @@ def test_trained_vae_separates_synthetic_frauds(tmp_path, synthetic_splits):
 
     summary = json.loads((tmp_path / "vae" / "train_summary.json").read_text())
     assert summary["model_kind"] == "vae" and summary["objective"] == "neg_elbo"
-    from fraud_ae.model import VariationalAutoencoder
-    from fraud_ae.train import load_model
+    from fraud_ae.models.model import VariationalAutoencoder
+    from fraud_ae.models.train import load_model
 
     assert isinstance(load_model(tmp_path / "vae"), VariationalAutoencoder)

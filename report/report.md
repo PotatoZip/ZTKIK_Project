@@ -1,10 +1,10 @@
 <!-- TEMPLATE: every number inside a double-brace placeholder is read from a JSON artifact by `fraud-ae report`.
-     Edit this file, not report.md. See src/fraud_ae/report.py for the placeholder syntax. -->
+     Edit this file, not report.md. See src/fraud_ae/reporting/report.py for the placeholder syntax. -->
 # Fraud Detection in Bank Transactions with a Deep Autoencoder
 
 **ZTKIK – Project 12.** Deep autoencoder trained on legitimate credit-card transactions only;
 fraud is flagged by a high reconstruction error. Code, configs and every artifact behind this
-report: repository root (`README.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `report/CHANGELOG.md`).
+report: repository root (`README.md`, `docs/en/ARCHITECTURE.md`, `docs/en/ROADMAP.md`, `report/CHANGELOG.md`).
 Version 2 of the report: Sections 6.8–6.11, the discussion and the conclusions cover Roadmap v2
 (pooled-fraud protocol, the legit-only ceiling, labels inside the model, robustness); Sections
 1–6.7 are the v1 study and are unchanged.
@@ -370,7 +370,7 @@ transactions, sorted by their ratio.*
 
 The v1 protocol put half of the frauds into validation although the threshold never reads a
 fraud label (Section 4). Under the *pooled protocol* the legitimate split is unchanged, every
-fraud is a test fraud and the checkpoint is byte-identical to `runs/ae_base`; only the
+fraud is a test fraud and the checkpoint is byte-identical to `runs/ae/ae_base`; only the
 measurement changes. Re-drawing the legitimate split with five data seeds (train seed fixed)
 separates split variance from the sampling interval.
 
@@ -427,7 +427,7 @@ amount and the means of the most separating features.*
 
 Six legit-only candidates were run on data seed 0 under a pre-registered rule (best pooled
 recall with FPR < 1 % is re-run on data seeds 1–4 next to the base AE; configs
-`configs/v2_unsup_*.toml`, table `results/v2_unsupervised.md`).
+`configs/v2/v2_unsup_*.toml`, table `results/v2/v2_unsupervised.md`).
 
 | Candidate (data seed 0; base AE 79.7 % at 0.964 %) | Test FPR | Test recall [Wilson 95 %] | Recall at oracle 0.1 % FPR |
 |---|---:|---|---:|
@@ -457,9 +457,9 @@ The 473 frauds are cut into five fixed folds. The fold-*k* model is
 fitted on all training legitimate rows plus the frauds of the other folds, takes its threshold
 from the 0.9 % quantile of its scores on the legitimate validation rows (never a fraud label),
 and scores only the fold-*k* rows; scores are divided by the fold threshold, so every method
-is evaluated out-of-fold on all 473 frauds at the common threshold 1.0 (`results/v2_supervised.md`).
-Hyper-parameters are fixed in `configs/v2_supervised.toml`. Every method is also trained with
-25 / 50 / 100 labelled frauds per fold (`results/v2_few_label.md`, Figure 13).
+is evaluated out-of-fold on all 473 frauds at the common threshold 1.0 (`results/v2/v2_supervised.md`).
+Hyper-parameters are fixed in `configs/v2/v2_supervised.toml`. Every method is also trained with
+25 / 50 / 100 labelled frauds per fold (`results/v2/v2_few_label.md`, Figure 13).
 
 | Method (out-of-fold, all labels) | Test FPR | Recall [Wilson 95 %] | 25 / 50 / 100 labels per fold |
 |---|---:|---|---|
@@ -677,23 +677,23 @@ hour more:
 
 ```bash
 uv sync --group dev
-uv run fraud-ae all --config configs/base.toml --run runs/ae_base   # phases 1–4
-scripts/run_ablations.sh                                           # all v1 variants, baselines, comparison
-scripts/run_v2_protocol.sh                                         # 6.8: pooled protocol, data seeds, diagnosis (≈ 5 min)
-scripts/run_v2_unsupervised.sh                                     # 6.9: legit-only candidates, pre-registered pick (≈ 8 min)
-scripts/run_v2_supervised.sh                                       # 6.10: eight labelled methods, few-label curve (≈ 25 min)
-scripts/run_v2_robustness.sh                                       # 6.11: variance runs, rolling threshold, evasion (≈ 12 min)
+uv run fraud-ae all --config configs/base.toml --run runs/ae/ae_base   # phases 1–4
+scripts/ablations/run_ablations.sh                                           # all v1 variants, baselines, comparison
+scripts/v2/run_v2_protocol.sh                                         # 6.8: pooled protocol, data seeds, diagnosis (≈ 5 min)
+scripts/v2/run_v2_unsupervised.sh                                     # 6.9: legit-only candidates, pre-registered pick (≈ 8 min)
+scripts/v2/run_v2_supervised.sh                                       # 6.10: eight labelled methods, few-label curve (≈ 25 min)
+scripts/v2/run_v2_robustness.sh                                       # 6.11: variance runs, rolling threshold, evasion (≈ 12 min)
 uv run fraud-ae report && scripts/check.sh                         # render this report; format, lint, tests
 ```
 
-Artifact map: `data/processed*/data_report.json` (Section 2), `runs/<run>/train_summary.json`
+Artifact map: `data/processed/*/data_report.json` (Section 2), `runs/<run>/train_summary.json`
 (Section 3), `runs/<run>/threshold.json` (Section 4, validation columns),
-`runs/<run>/metrics.json` (Sections 5–6), `results/comparison.md` (all 21 v1 runs in one table),
-`runs/ae_pooled/diagnostics.json` (Section 6.8), `results/v2_{protocol,unsupervised,supervised,few_label}.md`
-and `runs/sup_<method>/{folds.json,few_label.json}` (Sections 6.9–6.10),
-`results/v2_robustness.json` (Section 6.11).
+`runs/<run>/metrics.json` (Sections 5–6), `results/v1/comparison.md` (all 21 v1 runs in one table),
+`runs/ae/ae_pooled/diagnostics.json` (Section 6.8), `results/v2/v2_{protocol,unsupervised,supervised,few_label}.md`
+and `runs/supervised/sup_<method>/{folds.json,few_label.json}` (Sections 6.9–6.10),
+`results/v2/v2_robustness.json` (Section 6.11).
 The prompt log of the AI-assisted development is in `report/prompt_log.md`; design decisions
-are recorded in `ARCHITECTURE.md`.
+are recorded in `docs/en/ARCHITECTURE.md`.
 
 ## 11. References
 

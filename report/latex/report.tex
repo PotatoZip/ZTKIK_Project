@@ -1,0 +1,795 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\pct}{\,\%}   % percent sign with a thin space
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+\emergencystretch=3em
+
+\begin{document}
+
+% ================================================================ title page
+\begin{titlepage}
+  \centering
+  \begin{minipage}[c]{0.15\textwidth}
+    \centering\includegraphics[width=\linewidth]{logo_pk.png}
+  \end{minipage}%
+  \begin{minipage}[c]{0.62\textwidth}
+    \centering
+    {\fontsize{22}{26}\selectfont\bfseries Cracow University of Technology\\
+      named after Tadeusz Kościuszko\par}
+  \end{minipage}%
+  \begin{minipage}[c]{0.15\textwidth}
+    \centering\includegraphics[width=\linewidth]{logo_wiim.jpg}
+  \end{minipage}
+
+  \vspace{0.3cm}
+  {\color{darkgray}\large Faculty of Computer Science and Mathematics\par}
+
+  \vfill
+  {\fontsize{24}{28}\selectfont\bfseries Fraud Detection in Bank Transactions\\
+    with a Deep Autoencoder\par}
+  \vspace{0.6cm}
+  {\fontsize{18}{22}\selectfont Final report\par}
+  \vspace{1.0cm}
+  {\fontsize{22}{26}\selectfont ZTKIK -- Project 12\par}
+  \vspace{0.2cm}
+  {\color{darkgray}\large 26.11.2026\par}
+
+  \vspace{3cm}
+  {\normalsize Michał Wilk, 147017\par}
+  \vfill
+\end{titlepage}
+\pagenumbering{roman}
+
+% ================================================================ abstract
+\begin{abstract}
+Fraud detection in card transactions is often framed as anomaly detection when labelled fraud is scarce.
+This report examines a deep autoencoder (AE) with a 31-20-10-5-10-20-31 architecture, trained in PyTorch
+exclusively on 169\,952 legitimate transactions of the Kaggle \emph{Credit Card Fraud Detection} dataset~\cite{ref:kaggle}.
+A transaction is flagged when its reconstruction error exceeds a threshold fixed on legitimate validation data.
+The project criterion requires a recall of at least 85\pct\ at a false-positive rate (FPR) below 1\pct.
+On the pre-specified split the AE attains a recall of \textbf{77.2\pct} at an FPR of 0.955\pct; when all 473 frauds
+are used as test frauds, the recall is \textbf{80.8\pct} (Wilson 95\pct\ interval 77.0\pct--84.1\pct). The FPR
+requirement is met and the recall requirement is not. Architectural variants and alternative scores remain between approximately 80\pct\ and 82\pct, whereas the classical baselines reach 73.2\pct\ (PCA) and 57.5\pct\ (Isolation Forest). The missed frauds reconstruct as well as legitimate
+transactions, and no unsupervised method examined reaches 85\pct. When labelled frauds are available, out-of-fold
+gradient boosting reaches \textbf{89.2\pct} and an AE fine-tuned with a margin loss reaches \textbf{87.3\pct}; both
+satisfy the criterion. A fixed legitimate-quantile threshold drifts over two days of traffic, and re-estimating the
+quantile on a rolling window restores the target FPR. A white-box attacker requires a median $L_2$ budget of 12
+standardised units to evade the legitimate-only detector.
+\end{abstract}
+
+% ================================================================ front matter
+\clearpage
+{\setlength{\parskip}{0pt}\tableofcontents}
+\clearpage
+{\setlength{\parskip}{0pt}\listoffigures}
+\clearpage
+{\setlength{\parskip}{0pt}\listoftables}
+\clearpage
+\pagenumbering{arabic}
+
+% ================================================================ 1
+\section{Problem statement, threat model and success criterion}\label{sec:problem}
+
+Automated anti-fraud systems in electronic banking evaluate every card transaction and generate alerts that are
+reviewed by analysts or processed by rule engines. Labelled fraud is scarce, delayed and costly to obtain. The study
+therefore adopts an unsupervised formulation: a model of legitimate behaviour is learned, and departures from it are
+treated as suspicious~\cite{ref:chandola}.
+
+\subsection{Threat model}
+
+The adversary is a financial fraudster who carries out unauthorised transactions with stolen card data. These
+transactions deviate from the cardholder's usual pattern in amount, time of day and merchant profile. The attacker
+does not have access to the model. The defender's detector must decide, from the feature vector of a single
+transaction, whether that transaction is anomalous. Two operational costs are considered: a missed fraud, which causes
+a direct financial loss, and a false alarm, which imposes friction on a legitimate customer and consumes analyst time.
+The criterion stated in the project specification fixes the trade-off between these costs: \textbf{at least 85\pct\ of
+frauds must be detected while fewer than 1\pct\ of legitimate transactions are flagged.}
+
+\subsection{Implications of the criterion for this dataset}
+
+The test set contains 56\,650 legitimate and 237 fraudulent transactions. An FPR below 1\pct\ permits at most 566
+false alarms, and a recall of at least 85\pct\ requires at least 202 detected frauds. Even a detector that satisfies
+both conditions would have a precision of only about 26\pct: roughly three alarms in four would concern legitimate
+transactions. This follows from the base rate of 0.167\pct\ and must be reported together with the recall.
+
+\subsection{Terminology}
+
+The following abbreviations are used throughout. \emph{Legit-only} denotes a model trained exclusively on legitimate
+transactions, without fraud labels. \emph{Out-of-fold} evaluation means that each fraud is scored by a model that
+did not see it during training. \texttt{hgb} denotes class-weighted histogram-based gradient boosting, and
+\texttt{neg\_ae} denotes the autoencoder fine-tuned with a margin loss on labelled frauds. \emph{Oracle} recall is the
+recall obtained at an FPR threshold chosen on the test legitimate scores themselves, and denotes the highest recall that the score itself can attain at that FPR.
+
+% ================================================================ 2
+\section{Data and preprocessing}\label{sec:data}
+
+\subsection{Dataset}
+
+The dataset is the Kaggle \emph{Credit Card Fraud Detection} collection~\cite{ref:kaggle}, produced by the ULB Machine
+Learning Group. It contains two days of European card transactions: 284\,807 rows, 28 principal-component features
+\texttt{V1..V28}, the raw \texttt{Amount}, the elapsed \texttt{Time} in seconds and the label \texttt{Class}. The CSV
+file is verified against a pinned SHA-256 digest before use.
+
+\subsection{Duplicates}
+
+Exact duplicates are removed \emph{before} splitting, since otherwise identical rows could appear in both the training
+and the test data. Of the 284\,807 rows, 1\,081 are duplicates of another row. The de-duplicated frame contains
+283\,726 rows, of which 473 are frauds (0.167\pct).
+
+\subsection{Features}
+
+The model receives 31 inputs. \texttt{V1..V28} are used unchanged. \texttt{Amount} is transformed to
+\texttt{log1p(Amount)} because of its heavy right tail (median 22.00, maximum 25\,691). \texttt{Time} is converted into
+the hour of day and encoded as a $\sin$/$\cos$ pair. The raw \texttt{Time} is a clock over a two-day window and would act
+as a row identifier. The hour of day, by contrast, carries a genuine signal: the fraud \emph{rate} at 02:00 is 1.45\pct\
+and at 04:00 is 1.04\pct, against 0.167\pct\ overall, while traffic is lowest at night (Figure~\ref{fig:hour}).
+Fraudulent amounts are smaller in median (9.82 against 22.00) but have a heavier tail.
+
+\subsection{Split protocol}
+
+Legitimate rows are shuffled with seed 42 and divided 60/20/20\pct\ into training, validation and test sets. Frauds
+are divided equally between validation and test and \textbf{never enter training}. The \texttt{StandardScaler} is fitted
+on the training rows only (Table~\ref{tab:split}).
+
+\begin{table}[H]\centering
+  \caption{Split protocol (seed 42).}
+  \label{tab:split}
+  \begin{tabular}{lrrr}\toprule
+    Split & Legitimate & Fraud & Total\\\midrule
+    Training   & 169\,952 &   0 & 169\,952\\
+    Validation &  56\,651 & 236 &  56\,887\\
+    Test       &  56\,650 & 237 &  56\,887\\\bottomrule
+  \end{tabular}
+\end{table}
+
+The following leakage controls were verified by unit tests: no fraud appears in training; the three index sets are
+disjoint and together cover the de-duplicated frame; the split is reproducible from the seed; scaler statistics equal
+the training statistics; no identical feature rows occur across splits; the threshold is chosen on validation data
+only; and test labels are read exactly once, by the evaluation step.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/eda_fraud_rate_by_hour.png}
+  \caption{Traffic volume (top) and fraud rate (bottom) by hour of day. The fraud rate peaks when traffic is lowest.}
+  \label{fig:hour}
+\end{figure}
+
+% ================================================================ 3
+\section{Model and training}\label{sec:model}
+
+\subsection{Architecture}
+
+The model is a symmetric multilayer perceptron autoencoder, 31 $\rightarrow$ 20 $\rightarrow$ 10 $\rightarrow$
+\textbf{5} $\rightarrow$ 10 $\rightarrow$ 20 $\rightarrow$ 31, with ELU activations and a linear output layer, comprising
+1\,836 parameters. The design follows the autoencoder approach to nonlinear dimensionality reduction for anomaly
+detection~\cite{ref:sakurada}. Batch normalisation is disabled by default, because batch statistics computed at
+inference time distort per-sample anomaly scores; this choice is tested as an ablation in Section~\ref{sec:ablations}.
+
+\subsection{Training}
+
+The loss is the mean squared error (MSE) over the 169\,952 legitimate training rows. The optimiser is Adam (learning
+rate $10^{-3}$, weight decay $10^{-5}$) with a batch size of 512, for up to 100 epochs, with early stopping (patience
+10) and a plateau-based learning-rate scheduler. Model selection uses the MSE on the 56\,651 \emph{legitimate}
+validation rows, so no fraud label influences training. Training is deterministic for a given seed (seeded manual
+mini-batching and deterministic PyTorch kernels): two runs with the same seed yield identical losses and a
+byte-identical checkpoint~\cite{ref:pytorch}.
+
+\subsection{Result}
+
+The validation MSE falls to 0.420 (best epoch 99 of 100; training MSE 0.418) after 34\,s on a CPU
+(Figure~\ref{fig:training}). The epoch limit is reached before early stopping is triggered. A run of 200 epochs
+(Section~\ref{sec:ablations}) lowers the MSE to 0.407 without changing the detection result.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/training_curves_ae_base.png}
+  \caption{Training and validation (legitimate rows) MSE per epoch; the learning rate is shown below.}
+  \label{fig:training}
+\end{figure}
+
+% ================================================================ 4
+\section{Anomaly scoring and threshold selection}\label{sec:scoring}
+
+\subsection{Anomaly score}
+
+The primary score is the per-transaction mean squared reconstruction residual, $\mathrm{mse}(x) = \lVert x -
+\mathrm{AE}(x)\rVert^{2} / 31$, as prescribed by the project. Two variants whiten the residual with statistics of the
+legitimate validation residuals: \texttt{standardized} (per-feature z-scores, squared and summed) and
+\texttt{mahalanobis} (full residual covariance). For all three scores, higher values indicate greater anomaly.
+
+\subsection{Threshold}
+
+The alarm rule is $\mathrm{score} > \tau$, where $\tau$ is the $(1 - 0.009)$ quantile of the scores of the
+\emph{legitimate validation rows}. By construction, about 0.9\pct\ of legitimate traffic raises an alarm, which leaves
+a margin below the 1\pct\ limit for sampling noise. No fraud label is consulted. On the validation split this yields
+$\tau = 1.862$, an FPR of 0.900\pct, and a validation recall of 84.3\pct\ on 236 frauds (Figure~\ref{fig:valhist}).
+The validation recall is reported for information only and is not used for tuning. Two semi-supervised alternatives,
+Youden's J statistic and the maximum F1 criterion, use validation fraud labels and were evaluated for comparison only.
+Youden's J yields an FPR of 2--2.5\pct\ and therefore cannot satisfy the criterion.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/score_histogram_val_ae_base.png}
+  \caption{Distribution of $\log_{10}$(MSE) for legitimate and fraudulent validation transactions, with the selected
+    threshold.}
+  \label{fig:valhist}
+\end{figure}
+
+% ================================================================ 5
+\section{Evaluation protocol}\label{sec:protocol}
+
+All test-set results are obtained from a single evaluation pass per run (\texttt{metrics.json}) at the threshold
+selected on validation data:
+
+\begin{itemize}[nosep]
+  \item \textbf{Threshold-dependent metrics:} confusion matrix, recall, FPR, precision and F1. Every proportion is
+    reported with a Wilson 95\pct\ interval~\cite{ref:wilson}, and a stratified bootstrap with 1\,000 resamples
+    (legitimate and fraudulent rows resampled separately) serves as a cross-check.
+  \item \textbf{Threshold-free metrics:} ROC-AUC, average precision (PR-AUC) and the recall at oracle FPR values of
+    0.1, 0.5, 1 and 2\pct, where the threshold is set on the test legitimate scores. Comparing the oracle recall at
+    1\pct\ with the recall at the transferred threshold separates two explanations: that the score cannot rank the
+    frauds, and that the threshold did not transfer.
+  \item \textbf{Verdict:} \texttt{meets\_target} is true when recall $\geq$ 85\pct\ and FPR $<$ 1\pct\ on the point
+    estimates, as the criterion is stated. The confidence intervals qualify the verdict.
+  \item \textbf{Pre-specified decision rule:} the protocol was fixed in advance. If the pre-registered configuration
+    fails the criterion, the disclosed variants (scoring method, bottleneck width 3 or 8, no time feature, five seeds)
+    are run and all of them are reported. The test set is never used for tuning.
+\end{itemize}
+
+% ================================================================ 6
+\section{Results}\label{sec:results}
+
+\subsection{Primary result: the criterion is not met}\label{res:primary}
+
+Table~\ref{tab:primary} reports the results of the pre-registered configuration on the test set.
+
+\begin{table}[H]\centering
+  \caption{Primary result on the test set of the v1 split.}
+  \label{tab:primary}
+  \small\begin{tabular}{p{9.5cm}p{5.5cm}}\toprule
+    Test set: 56\,650 legitimate / 237 fraudulent & Value\\\midrule
+    True positives / false positives / true negatives / false negatives & 183 / 541 / 56\,109 / 54\\
+    \textbf{Recall} (Wilson 95\pct) & \textbf{77.2\pct} [71.5\pct, 82.1\pct]\\
+    Recall, bootstrap 95\pct & [71.7\pct, 82.3\pct]\\
+    \textbf{FPR} (Wilson 95\pct) & \textbf{0.955\pct} [0.878\pct, 1.038\pct]\\
+    Precision / F1 & 25.3\pct\ / 0.381\\
+    ROC-AUC / PR-AUC & 0.938 / 0.538\\
+    Oracle recall at FPR 0.1\pct\ / 0.5\pct\ / 1\pct\ / 2\pct & 47.3\pct\ / 74.7\pct\ / 77.2\pct\ / 78.9\pct\\
+    Criterion (TP $\geq$ 202, FP $\leq$ 566) & \textbf{not met} (FPR component met; recall component not met)\\\bottomrule
+  \end{tabular}
+\end{table}
+
+The threshold transferred as designed: the test FPR of 0.955\pct\ lies below 1\pct. The detector, however, identifies
+183 of the 237 test frauds, whereas 202 are required. The upper bound of the confidence interval (82.1\pct) lies below
+85\pct, so the shortfall cannot be attributed to sampling variation alone.
+
+\subsection{Ranking analysis}\label{res:ranking}
+
+The recall at an oracle FPR of 1\pct\ equals the recall at the transferred threshold, namely 77.2\pct. The recall--FPR
+curve (Figure~\ref{fig:recallfpr}) is nearly flat between 0.3\pct\ and 2\pct\ FPR (74.7\pct\ at 0.5\pct; 78.9\pct\ at 2\pct)
+and reaches 85\pct\ only at about 7\pct\ FPR. The limitation therefore lies in the \emph{ranking} of the scores: about
+21\pct\ of the test frauds receive reconstruction errors that cannot be distinguished from those of legitimate
+traffic, and no choice of threshold recovers them. The threshold sweep (Figure~\ref{fig:sweep}) displays the same
+plateau, and the test-score histogram (Figure~\ref{fig:testhist}) shows the bimodal fraud distribution that underlies it.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/recall_vs_fpr_test_ae_base.png}
+  \caption{Recall as a function of FPR on the test set (logarithmic axis). The shaded box marks the criterion region;
+    the dot marks the operating point selected on validation data.}
+  \label{fig:recallfpr}
+\end{figure}
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/threshold_sweep_test_ae_base.png}
+  \caption{Recall, FPR and precision as functions of the threshold.}
+  \label{fig:sweep}
+\end{figure}
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/score_histogram_test_ae_base.png}
+  \caption{Distribution of $\log_{10}$(MSE) on the test set, with the threshold selected on validation data.}
+  \label{fig:testhist}
+\end{figure}
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/roc_pr_test_ae_base.png}
+  \caption{ROC curve (logarithmic FPR axis) and precision--recall curve of the base model on the test set.}
+  \label{fig:rocpr}
+\end{figure}
+
+\subsection{Ablations}\label{sec:ablations}
+
+Each variant is a separate run directory, generated by the same three commands. The threshold in every case is the
+0.9\pct\ quantile of the legitimate validation scores of that variant. Table~\ref{tab:ablations} lists the variants.
+
+\begin{table}[H]\centering
+  \caption{Ablations of the v1 study (test set, 237 frauds).}
+  \label{tab:ablations}
+  \small\begin{tabular}{p{5.6cm}rrp{4.4cm}}\toprule
+    Variant & Validation recall & Test FPR & Test recall [Wilson 95\pct]\\\midrule
+    Base: \texttt{mse}, latent width 5, 31 inputs, seed 42 & 84.3\pct\ & 0.955\pct\ & \textbf{77.2\pct} [71.5\pct, 82.1\pct]\\
+    Score \texttt{standardized} & 84.7\pct\ & 0.990\pct\ & 76.4\pct\ [70.6\pct, 81.3\pct]\\
+    Score \texttt{mahalanobis} & 85.2\pct\ & 0.934\pct\ & 77.6\pct\ [71.9\pct, 82.5\pct]\\
+    Latent width 3 & 83.9\pct\ & 0.923\pct\ & 78.5\pct\ [72.8\pct, 83.2\pct]\\
+    Latent width 8 & 84.7\pct\ & 0.987\pct\ & 77.6\pct\ [71.9\pct, 82.5\pct]\\
+    No hour-of-day feature (29 inputs) & 85.6\pct\ & 0.932\pct\ & 78.5\pct\ [72.8\pct, 83.2\pct]\\
+    Batch normalisation & 84.3\pct\ & 1.001\pct\ & 75.9\pct\ [70.1\pct, 80.9\pct]\\
+    200 epochs & 84.3\pct\ & 0.999\pct\ & 77.2\pct\ [71.5\pct, 82.1\pct]\\\bottomrule
+  \end{tabular}
+\end{table}
+
+No variant satisfies the criterion. Selection on validation data, the only admissible selection rule, would choose the
+Mahalanobis score (85.2\pct\ on validation), which yields 77.6\pct\ on test. The two highest test recalls (latent width 3
+and the model without the time feature) lie within one interval width of the base model and were not selected by any
+validation signal. Batch normalisation lowers recall and raises the FPR to 1.001\pct, so that both components of the
+criterion fail; this supports keeping it disabled. Longer training changes the reconstruction error but not the
+detection result.
+
+\subsection{Variability across seeds}\label{res:seeds}
+
+The base configuration was trained with five seeds (0, 1, 2, 3 and 42) (Table~\ref{tab:seeds}).
+
+\begin{table}[H]\centering
+  \caption{Base configuration across five seeds.}
+  \label{tab:seeds}
+  \begin{tabular}{lcc}\toprule
+    & Mean $\pm$ sample standard deviation & Minimum -- maximum\\\midrule
+    Validation recall & 83.7\pct\ $\pm$ 0.6\pct\ & 83.1\pct\ -- 84.3\pct\\
+    Test recall & 76.5\pct\ $\pm$ 0.6\pct\ & 75.9\pct\ -- 77.2\pct\\
+    Test FPR & 0.920\pct\ $\pm$ 0.028\pct\ & 0.881\pct\ -- 0.955\pct\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Variation between seeds is below one percentage point. Validation recall, however, exceeds test recall by about 7.2
+percentage points for every seed and every variant (Figure~\ref{fig:seeds}). The randomly assigned half of the frauds
+placed in validation is systematically easier to detect than the half placed in test. With 236 and 237 frauds per half,
+this gap lies within the expected sampling variation of a 50/50 split. It nevertheless explains why a validation-based
+estimate of approximately 84\pct\ could not be confirmed on the test set.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/seed_variance.png}
+  \caption{Validation and test recall of the base configuration across five seeds.}
+  \label{fig:seeds}
+\end{figure}
+
+\subsection{Baselines}\label{res:baselines}
+
+A PCA reconstruction error model (a linear autoencoder) with $k = 5$, 10 and 15 components, and a 200-tree Isolation
+Forest~\cite{ref:liu}, were fitted on the same training rows, thresholded with the same validation quantile and scored
+with the same evaluator (Table~\ref{tab:baselines}).
+
+\begin{table}[H]\centering
+  \caption{Baselines on the random split (237 test frauds).}
+  \label{tab:baselines}
+  \small\begin{tabular}{p{5.6cm}rrp{4.4cm}}\toprule
+    Model (random split, 237 test frauds) & ROC-AUC & Test FPR & Test recall [Wilson 95\pct]\\\midrule
+    \textbf{Autoencoder} (base) & 0.938 & 0.955\pct\ & \textbf{77.2\pct} [71.5\pct, 82.1\pct]\\
+    PCA $k = 15$ (55.8\pct\ of variance) & 0.940 & 0.953\pct\ & 70.0\pct\ [63.9\pct, 75.5\pct]\\
+    PCA $k = 10$ (39.1\pct\ of variance) & 0.934 & 0.950\pct\ & 59.9\pct\ [53.6\pct, 65.9\pct]\\
+    PCA $k = 5$ (21.8\pct\ of variance; same bottleneck as the AE) & 0.933 & 0.909\pct\ & 58.6\pct\ [52.3\pct, 64.7\pct]\\
+    Isolation Forest (200 trees) & 0.940 & 0.967\pct\ & 56.1\pct\ [49.8\pct, 62.3\pct]\\\bottomrule
+  \end{tabular}
+\end{table}
+
+At the same FPR the nonlinear AE detects 18.6 percentage points more frauds than the linear autoencoder with the same
+five-dimensional bottleneck, and 21.1 percentage points more than the Isolation Forest. All ROC-AUC values, however,
+lie between 0.933 and 0.940. The ROC-AUC averages over all operating points and therefore conceals this difference. The
+advantage of the AE is concentrated in the low-FPR region, which is the region relevant for an alerting system
+(Figure~\ref{fig:comparison}). None of the baselines approaches the criterion.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/comparison_recall.png}
+  \caption{Test recall at the threshold selected on validation data for every run, with Wilson 95\pct\ intervals. Hollow
+    markers show the oracle recall at 1\pct\ FPR.}
+  \label{fig:comparison}
+\end{figure}
+
+\subsection{Temporal split and concept drift}\label{res:temporal}
+
+Random splitting is the protocol used in the literature on this dataset. A deployed system, however, is trained on the
+past and applied to the future. In the temporal variant, legitimate transactions are ordered by \texttt{Time} and divided
+60/20/20\pct. Frauds are assigned to the validation or test window according to their own timestamps, and the 342
+frauds falling into the training window are discarded, so that training remains legitimate-only. The procedure leaves
+57 validation frauds and 74 test frauds; the confidence intervals are therefore wide (Table~\ref{tab:temporal}).
+
+\begin{table}[H]\centering
+  \caption{Temporal split (74 test frauds).}
+  \label{tab:temporal}
+  \small\begin{tabular}{p{4.2cm}rrp{3.6cm}p{2.4cm}}\toprule
+    Model (temporal split, 74 test frauds) & ROC-AUC & Test FPR & Test recall [Wilson 95\pct] & Oracle recall at FPR 1\pct\\\midrule
+    Autoencoder & 0.951 & 0.528\pct\ & \textbf{73.0\pct} [61.9\pct, 81.8\pct] & 79.7\pct\\
+    PCA $k = 15$ & 0.963 & 0.558\pct\ & 60.8\pct\ [49.4\pct, 71.1\pct] & 78.4\pct\\
+    PCA $k = 10$ & 0.959 & 0.542\pct\ & 54.1\pct\ [42.8\pct, 64.9\pct] & 68.9\pct\\
+    PCA $k = 5$ & 0.954 & 0.553\pct\ & 43.2\pct\ [32.6\pct, 54.6\pct] & 55.4\pct\\
+    Isolation Forest & 0.951 & 0.643\pct\ & 39.2\pct\ [28.9\pct, 50.6\pct] & 55.4\pct\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Two effects are observed. First, the validation-based threshold transfers to later traffic with an FPR of only
+0.528\pct. The distribution of legitimate scores drifts downwards within two days, so a fixed quantile becomes
+conservative and costs the AE 6.8 percentage points of recall relative to the oracle operating point at 1\pct\ FPR.
+In production the quantile would be re-estimated on a rolling window of recent traffic. Second, the ranking itself is
+unaffected: the oracle recall at 1\pct\ FPR (79.7\pct) is consistent with the random-split value (77.2\pct), and the AE
+remains ahead of every baseline.
+
+\subsection{Features driving the detection}\label{res:features}
+
+The mean squared residual for each input feature (Figure~\ref{fig:features}) is largest, relative to legitimate traffic,
+for V17, V14, V12, V10 and V16. These are the components that supervised studies on this dataset also identify as most
+discriminative. \texttt{Amount} and the hour-of-day pair contribute little, which is consistent with the ablation without
+the time feature.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/per_feature_residuals_test_ae_base.png}
+  \caption{Mean squared reconstruction residual per feature for legitimate and fraudulent test transactions, sorted by
+    their ratio.}
+  \label{fig:features}
+\end{figure}
+
+\subsection{Pooled protocol, repeated splits and diagnosis}\label{res:pooled}
+
+The v1 protocol assigned half of the frauds to validation, although the threshold never depends on a fraud label. Under
+the \emph{pooled protocol} the legitimate split is unchanged, every fraud is a test fraud, and the checkpoint is
+byte-identical to \texttt{runs/ae/ae\_base}; only the measurement changes. The legitimate split is re-drawn with five data
+seeds, with the training seed held fixed, so that split-to-split variance can be separated from the sampling interval
+(Table~\ref{tab:pooled}).
+
+\begin{table}[H]\centering
+  \caption{Pooled protocol and repeated legitimate splits.}
+  \label{tab:pooled}
+  \small\begin{tabular}{p{6.4cm}rrp{3.6cm}}\toprule
+    Measurement of the same legit-only AE & Test frauds & Test FPR & Test recall [Wilson 95\pct]\\\midrule
+    v1 split (Section~\ref{res:primary}) & 237 & 0.955\pct\ & 77.2\pct\ [71.5\pct, 82.1\pct]\\
+    Pooled protocol, same split & 473 & 0.955\pct\ & \textbf{80.8\pct} [77.0\pct, 84.1\pct]\\
+    Pooled, five re-drawn legitimate splits (mean $\pm$ standard deviation) & 473 & 0.87\pct\ -- 1.01\pct\ & 80.8\pct\ $\pm$ 1.1 percentage points\\
+    Literature protocol (no duplicate removal, all frauds in test) & 492 & 0.865\pct\ & 82.3\pct\ [78.7\pct, 85.4\pct]\\
+    PCA $k = 15$, pooled & 473 & 0.953\pct\ & 73.2\pct\ [69.0\pct, 76.9\pct]\\
+    Isolation Forest, pooled & 473 & 0.967\pct\ & 57.5\pct\ [53.0\pct, 61.9\pct]\\\bottomrule
+  \end{tabular}
+\end{table}
+
+The validation (84.3\pct) and test (77.2\pct) recalls of the v1 split are two draws from the same detector, whose recall
+under the pooled protocol is 80.8\pct. The pooled interval is half as wide, and the criterion (403 of 473 frauds) is
+still not met. The literature protocol yields about 1.5 percentage points more because of duplicated frauds and a lower
+FPR; it is reported for comparability only.
+
+\paragraph{Diagnosis of the missed frauds.} The 91 missed frauds have a median score of 0.617, compared with 0.292 for
+legitimate transactions and 11.4 for detected frauds. This corresponds to the 83.7th percentile of legitimate scores,
+whereas the threshold lies at the 99.1st percentile. Their median amount is 4.49, and they are distributed across the
+day. On the five most discriminative features (V17, V14, V12, V10 and V16), detected frauds lie on average between
+$-8.4$ and $-5.1$ standard deviations, whereas missed frauds lie between $-1.9$ and $1.6$; the missed frauds therefore lie
+on the legitimate manifold (Figure~\ref{fig:missed}). The other detectors do not identify them either. At their own
+thresholds, PCA with $k = 15$ flags 2 of the 91 missed frauds and the Isolation Forest flags 7. The union of all four
+detectors reaches 82.5\pct\ at an FPR of 1.77\pct, and rank-average fusion reaches 79.1\pct\ at 1.00\pct. No
+unsupervised combination examined reaches 85\pct.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/missed_frauds_ae_pooled.png}
+  \caption{Missed and detected frauds under the pooled protocol: score densities, hour of day, amount, and means of the
+    most discriminative features.}
+  \label{fig:missed}
+\end{figure}
+
+\subsection{Ceiling of the legit-only setting}\label{res:ceiling}
+
+Six legit-only candidates were evaluated on data seed 0 under a pre-specified rule: the candidate with the highest
+pooled recall at FPR below 1\pct\ is re-run on data seeds 1--4 alongside the base AE. The configurations are stored in
+\texttt{configs/v2/v2\_unsup\_*.toml} and the results in \texttt{results/v2/v2\_unsupervised.md} (Table~\ref{tab:unsup}).
+
+\begin{table}[H]\centering
+  \caption{Legit-only candidates on data seed 0 (base AE: 79.7\pct\ at 0.964\pct).}
+  \label{tab:unsup}
+  \small\begin{tabular}{p{5.2cm}rp{3.4cm}r}\toprule
+    Candidate & Test FPR & Test recall [Wilson 95\pct] & Oracle recall at FPR 0.1\pct\\\midrule
+    Legitimate split 80/10/10 (one third more training rows) & 0.763\pct\ & \textbf{81.0\pct} [77.2\pct, 84.3\pct] & 60.9\pct\\
+    Night and day legitimate quantiles (hour-segmented threshold) & 0.941\pct\ & 79.9\pct\ [76.1\pct, 83.3\pct] & 55.4\pct\\
+    Variational AE, reconstruction probability~\cite{ref:an} & 0.932\pct\ & 79.3\pct\ [75.4\pct, 82.7\pct] & 44.2\pct\\
+    $z(\log \mathrm{MSE}) + z(\text{latent GMM NLL})$, 8 components & 0.897\pct\ & 55.0\pct\ [50.5\pct, 59.4\pct] & 20.5\pct\\
+    Latent GMM NLL alone & 0.884\pct\ & 9.9\pct\ [7.6\pct, 13.0\pct] & 1.7\pct\\\bottomrule
+  \end{tabular}
+\end{table}
+
+The 80/10/10 split was selected on data seed 0 but did not confirm the advantage on the other seeds. Averaged over five
+splits it yields 81.1\pct\ $\pm$ 0.9 percentage points, against 80.8\pct\ $\pm$ 1.1 percentage points for the base AE;
+the paired difference lies within noise. The best single split reaches 82.5\pct. Two negative results are noteworthy.
+First, the latent code of the five-dimensional bottleneck carries no usable density signal for this fraud population:
+the GMM term reduces recall by 25--28 percentage points when added to the residual. Second, the reconstruction
+probability of the variational AE equals the plain MSE at 1\pct\ FPR but is clearly inferior at 0.1\pct\ FPR, because the
+learned per-feature variance down-weights precisely the high-residual features. \textbf{The ceiling of the legit-only
+setting on this feature set is therefore approximately 81--82\pct\ recall at 1\pct\ FPR}, consistent with the diagnosis in
+Section~\ref{res:pooled}.
+
+\subsection{Labels inside the model}\label{res:labels}
+
+The 473 frauds are partitioned into five fixed folds. The model for fold $k$ is fitted on all legitimate training rows
+together with the frauds of the other four folds. Its threshold is the 0.9\pct\ quantile of its scores on the legitimate
+validation rows, never a fraud label. Only the fold-$k$ rows are scored. Scores are divided by the fold threshold, so
+that every method is evaluated out-of-fold on all 473 frauds at a common threshold of 1.0
+(\texttt{results/v2/v2\_supervised.md}). Hyperparameters are fixed in \texttt{configs/v2/v2\_supervised.toml}. Each method is
+also trained with 25, 50 and 100 labelled frauds per fold (\texttt{results/v2/v2\_few\_label.md};
+Figure~\ref{fig:fewlabel}). The under-sampling of legitimate rows follows the practice for imbalanced classification described by Dal Pozzolo et al.~\cite{ref:dal}.
+
+\begin{table}[H]\centering
+  \caption{Methods with labels, evaluated out-of-fold on all 473 frauds, and the legit-only AE.}
+  \label{tab:sup}
+  \small\begin{tabular}{p{4.6cm}rp{3.9cm}p{3.7cm}}\toprule
+    Method (out-of-fold, all labels) & Test FPR & Recall [Wilson 95\pct] & 25 / 50 / 100 labels per fold\\\midrule
+    Gradient boosting on $[x,$ AE residual, AE score$]$ & 0.886\pct\ & \textbf{89.6\pct} [86.6\pct, 92.1\pct] & 82.0\pct\ / 83.9\pct\ / 83.9\pct\\
+    Gradient boosting, class-weighted (\texttt{hgb}) & 0.909\pct\ & \textbf{89.2\pct} [86.1\pct, 91.7\pct] & 82.0\pct\ / 84.6\pct\ / 85.2\pct\\
+    Logistic regression, class-weighted & 0.918\pct\ & \textbf{88.8\pct} [85.6\pct, 91.3\pct] & 74.8\pct\ / 82.7\pct\ / 85.6\pct\\
+    Gradient boosting, legitimate rows under-sampled 20:1 & 0.920\pct\ & \textbf{88.4\pct} [85.2\pct, 91.0\pct] & 83.9\pct\ / 86.0\pct\ / 87.1\pct\\
+    Logistic regression on $[x,$ AE residual, AE score$]$ & 0.879\pct\ & 88.2\pct\ [84.9\pct, 90.8\pct] & 71.5\pct\ / 78.6\pct\ / 83.3\pct\\
+    \textbf{AE} fine-tuned with a margin loss on frauds (\texttt{neg\_ae}) & 0.941\pct\ & 87.3\pct\ [84.0\pct, 90.0\pct] & 81.4\pct\ / 83.7\pct\ / 84.4\pct\\
+    MLP 31-20-10-1, balanced mini-batches & 0.803\pct\ & 86.9\pct\ [83.6\pct, 89.6\pct] & 73.6\pct\ / 81.0\pct\ / 82.9\pct\\
+    AE with a Deep-SAD latent term~\cite{ref:ruff} & 0.902\pct\ & 86.7\pct\ [83.3\pct, 89.4\pct] & 83.1\pct\ / 84.6\pct\ / 84.4\pct\\
+    Legit-only AE (Section~\ref{res:pooled}, no labels) & 0.955\pct\ & 80.8\pct\ [77.0\pct, 84.1\pct] & --\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Every method that uses the labelled frauds satisfies the criterion, the autoencoder included. Four methods keep the
+entire confidence interval above 85\pct. Relative to the legit-only AE, labels raise the recall of the best classifier by
+8.9 percentage points (89.6\pct\ against 80.8\pct, where 424 and 382 of 473 frauds are detected, respectively) and that
+of the AE by 6.6 percentage points (87.3\pct\ against 80.8\pct). Tree models and the fine-tuned autoencoders degrade
+gracefully: 25 labels per fold still improve recall by 1--3 percentage points over the unlabelled setting, and about 50
+labels per fold suffice to reach 85\pct\ with under-sampled gradient boosting. The linear and MLP classifiers require at
+least 100 labels to outperform the legit-only AE. Adding the AE output as an extra feature raises the recall of gradient boosting by 0.4 percentage points with all labels (89.6\pct\ against 89.2\pct, the class-weighted \texttt{hgb}). At 25, 50 and 100 labels per fold the corresponding differences are 0, $-0.7$ and $-1.3$ percentage points (Table~\ref{tab:sup}), and the recall of the linear model falls by 0.6 percentage points. Once labels are available, the reconstruction residual therefore adds no
+information that gradient boosting cannot learn from $x$ directly. Precision at this operating point is 44--48\pct\ for
+every method that uses labels.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/v2_sup_comparison_recall.png}
+  \caption{Out-of-fold recall at FPR below 1\pct\ for the eight methods with labels and for the legit-only AE, evaluated
+    on all 473 frauds, with Wilson 95\pct\ intervals.}
+  \label{fig:supcomp}
+\end{figure}
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/v2_few_label.png}
+  \caption{Out-of-fold recall as a function of the number of labelled frauds per training fold (25, 50, 100 and all);
+    the dashed line denotes the legit-only AE.}
+  \label{fig:fewlabel}
+\end{figure}
+
+\subsection{Robustness: rolling threshold, variance and evasion}\label{res:robust}
+
+\paragraph{Rolling threshold.} On the temporal split of Section~\ref{res:temporal}, the models are trained on the first
+60\pct\ of the traffic (the labelled models also use its 342 frauds). The remaining 40\pct\ is divided into eight windows
+with equal legitimate counts of approximately 14\,000 rows each. Window 0 calibrates the fixed 0.9\pct\ quantile
+threshold, as in the v1 procedure. Windows 1--7, which contain 123 frauds, are evaluated with that fixed threshold and
+with a quantile re-estimated on the legitimate rows of the preceding window (Table~\ref{tab:rolling};
+Figure~\ref{fig:rolling}).
+
+\begin{table}[H]\centering
+  \caption{Fixed and rolling legitimate-quantile thresholds on the later windows.}
+  \label{tab:rolling}
+  \small\begin{tabular}{p{3.9cm}p{3.2cm}p{3.2cm}p{3.6cm}}\toprule
+    Model & Fixed threshold: mean FPR (windows within [0.8\pct, 1.0\pct]) & Rolling threshold: mean FPR (within band) & Recall on later frauds, rolling [Wilson 95\pct]\\\midrule
+    Legit-only AE & 0.71\pct\ (4 of 7) & 0.85\pct\ (4 of 7) & 77.2\pct\ [69.1\pct, 83.8\pct]\\
+    Gradient boosting (\texttt{hgb}) & \textbf{2.20\pct} (0 of 7) & 1.05\pct\ (4 of 7) & 85.4\pct\ [78.1\pct, 90.5\pct]\\
+    AE + margin loss (\texttt{neg\_ae}) & 1.00\pct\ (0 of 7) & 0.88\pct\ (4 of 7) & 85.4\pct\ [78.1\pct, 90.5\pct]\\\bottomrule
+  \end{tabular}
+\end{table}
+
+The fixed threshold is the principal source of error, most markedly for the supervised model, whose legitimate scores
+drift upwards after calibration. The AE drifts in the opposite direction (Section~\ref{res:temporal}). Re-estimating the
+quantile on the preceding window removes the systematic error for all three models. The residual spread across windows
+($\pm$ 0.3 percentage points) corresponds to the binomial noise expected for 14\,000 rows (standard error 0.08
+percentage points). A criterion requiring every window to lie within a 0.2-point band is therefore not attainable, and
+the mean is the appropriate measure. Trained on the frauds of the first 60\pct\ of the traffic, both labelled models
+detect 85.4\pct\ of the later frauds, which indicates that they did not merely memorise the two-day campaigns; the
+interval is nevertheless wide.
+
+\paragraph{Variance of the labelled models.} Table~\ref{tab:variance} reports the out-of-fold results over model seeds and
+re-drawn legitimate splits, where each split has its own legit-only AE.
+
+\begin{table}[H]\centering
+  \caption{Variance of the two best labelled models.}
+  \label{tab:variance}
+  \small\begin{tabular}{p{2.0cm}p{1.9cm}rp{3.8cm}p{3.2cm}p{1.8cm}}\toprule
+    Family & Grouping & Runs & Recall: mean $\pm$ standard deviation (min--max) & FPR min--max & Every run $\geq$ 85\pct\\\midrule
+    \texttt{hgb} & model seed & 5 & 89.2\pct\ $\pm$ 0.0 pp (89.2\pct--89.2\pct) & 0.91\pct--0.91\pct & yes\\
+    \texttt{hgb} & legitimate split & 6 & 88.8\pct\ $\pm$ 0.3 pp (88.6\pct--89.2\pct) & 0.82\pct--0.93\pct & yes\\
+    \texttt{neg\_ae} & model seed & 5 & 87.4\pct\ $\pm$ 0.4 pp (86.9\pct--87.9\pct) & 0.90\pct--1.00\pct & yes\\
+    \texttt{neg\_ae} & legitimate split & 6 & 87.2\pct\ $\pm$ 0.6 pp (86.3\pct--87.9\pct) & 0.84\pct--0.96\pct & yes\\\bottomrule
+  \end{tabular}
+\end{table}
+
+Gradient boosting without early stopping or subsampling is deterministic, so its spread across model seeds is zero by
+construction. The spread across legitimate splits is small relative to the Wilson half-width, and every run satisfies
+the criterion.
+
+\paragraph{Evasion probe.} For each of the 382 test frauds detected by the legit-only AE, projected gradient
+descent~\cite{ref:madry} minimises the score on the input within an $L_2$ ball of radius $\varepsilon$, measured in
+standardised feature units. The attack is white-box, uses two starting points and keeps the best iterate, and imposes no
+feasibility constraints. Within $\varepsilon = 1$, which corresponds to about one standard deviation of a single
+feature, 1.6\pct\ of the detected frauds fall below the threshold. Within $\varepsilon = 4$ the proportion is 11.5\pct,
+and within $\varepsilon = 8$ it is 34.3\pct. The median minimal budget is \textbf{12}, compared with a median $L_2$ norm
+of 20.3 for a detected fraud, and 98 frauds are not evaded even at $\varepsilon = 24$ (Figure~\ref{fig:evasion}). The
+perturbation shifts V17, V14 and V12 most, which are the components that separate frauds in the first place
+(Section~\ref{res:features}). An attacker with access to the gradients must therefore move a typical fraud more than
+half of the distance to the mean legitimate transaction. Because \texttt{V1..V28} are principal components of undisclosed
+fields, the cost in the original feature space is likely to be higher still.
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/v2_rolling_fpr.png}
+  \caption{FPR per window on the temporal split, using the fixed window-0 threshold and the quantile re-estimated on the
+    preceding window. The shaded band marks [0.8\pct, 1.0\pct].}
+  \label{fig:rolling}
+\end{figure}
+
+\begin{figure}[H]\centering
+  \includegraphics[width=\linewidth]{figures/v2_evasion.png}
+  \caption{Share of detected frauds pushed below the AE threshold as a function of the $L_2$ budget, and the features
+    that move at the median budget.}
+  \label{fig:evasion}
+\end{figure}
+
+% ================================================================ 7
+\section{Discussion}\label{sec:discussion}
+
+The results indicate that an 85\pct\ recall is out of reach for detectors trained on legitimate data alone.
+Reconstruction-error detectors flag transactions that lie off the manifold of legitimate traffic. The frauds that the AE
+misses lie \emph{on} that manifold: their $V$-profile, amount and hour are unremarkable when each transaction is
+considered in isolation. The ablations show that the limitation is not a matter of capacity (latent width 3 against 8),
+optimisation (100 against 200 epochs), normalisation, score whitening or seed. Every configuration misses the same
+fifth of the frauds. Distinguishing these frauds requires information that a single row does not contain, such as the
+cardholder's history, transaction velocity, merchant or device. This corresponds to contextual rather than point anomaly
+detection, or to the use of labels (Section~\ref{res:labels}).
+
+With labelled frauds available, every method satisfies the criterion out-of-fold, including the autoencoder with a
+margin loss. The ceiling identified in Section~\ref{res:ceiling} is therefore a property of the legit-only setting and
+not of the feature set. The missed frauds cannot be separated by their distance from the legitimate manifold, but they
+can be separated by a decision boundary learned from labelled examples. Conversely, once labels are available, the AE
+residual adds no information to gradient boosting. The two approaches are complementary in what they require (labels or
+none) rather than in what they observe. A deployment would therefore combine a supervised classifier for recall on known
+fraud patterns with a legit-only AE that detects departures from normal traffic not yet described by any label, with both
+components operating behind a rolling threshold.
+
+The protocol fixed in advance, with the threshold and model selection performed on validation data and a single
+evaluation pass on test data, revealed a gap of seven percentage points between the two fraud halves. This gap would
+have remained hidden had the threshold been tuned on the test set or had the frauds been pooled. It is reported as a
+finding; the split was not redrawn until the gap disappeared.
+
+Published autoencoders based on reconstruction error report recalls of roughly 0.80--0.90 at about 1\pct\ FPR on this
+dataset, under random splits with all frauds in the test set, pooled thresholds and without duplicate removal. The present
+setting is stricter on each of these points. The literature-protocol row of Table~\ref{tab:pooled} (82.3\pct\ on 492
+frauds) reproduces the lower end of that range and indicates the sources of the difference: duplicated frauds and a lower
+FPR.
+
+% ================================================================ 8
+\section{Limitations}\label{sec:limits}
+
+\begin{itemize}
+  \item \textbf{Point-anomaly detector.} Each transaction is scored in isolation. An attacker who keeps individual
+    transactions within the cardholder's usual profile (small amounts, ordinary hours) is invisible by construction.
+    Such patterns can only be detected from account history.
+  \item \textbf{Obfuscated features.} \texttt{V1..V28} are principal components of undisclosed original fields. No
+    merchant, country, channel or account identifier is available, so velocity-based and limit-based features cannot be
+    constructed, and the results do not transfer directly to a bank's raw data.
+  \item \textbf{Two days of data from one geography.} Section~\ref{res:robust} measures the drift. A fixed
+    legitimate-quantile threshold raises the FPR of the supervised winner to 2.20\pct\ within the second day. Rolling
+    re-estimation on the preceding window restores the mean but cannot remove the $\pm$ 0.3 percentage-point sampling
+    spread of windows with 14\,000 rows. Seasonal effects, and the stability of supervised models beyond the two recorded
+    days, lie outside what this dataset can show. The labelled models were checked on 123 later frauds only.
+  \item \textbf{Adversarial evasion.} The AE is differentiable, and Section~\ref{res:robust} quantifies the white-box cost:
+    a median $L_2$ budget of 12 standardised units per detected fraud, of which 1.6\pct\ of the frauds require one unit or
+    less. The probe is an upper bound on attacker capability, since it assumes full gradient access, direct manipulation of
+    the principal components and no feasibility constraints. The gradient-boosting model is not differentiable and was not
+    probed. Hardening measures, such as score randomisation, ensembles, rate-limited scoring and retraining, are discussed
+    in the literature but are not implemented here.
+  \item \textbf{Label noise and base rate.} The dataset labels are themselves the output of a fraud process. The base rate
+    of 0.167\pct\ implies that, even at the criterion, three of four alarms would be false, which bounds the operational
+    value of any detector at this operating point.
+  \item \textbf{Statistical power.} With 237 test frauds, the intervals are approximately $\pm$5 points wide. Differences
+    between variants smaller than this cannot be resolved.
+\end{itemize}
+
+% ================================================================ 9
+\section{Conclusions}\label{sec:conclusions}
+
+\begin{enumerate}
+  \item An autoencoder with 1\,836 parameters, trained exclusively on legitimate transactions and with its threshold set on
+    legitimate validation data, detects \textbf{77.2\pct} of the test frauds of the v1 split and \textbf{80.8\pct} (77.0\pct--84.1\pct)
+    of all 473 frauds, at an FPR below 1\pct. The FPR criterion is met. The recall criterion of 85\pct\ is \textbf{not met}
+    in the legit-only setting, and its confidence interval excludes that value.
+  \item The shortfall is a ceiling of the legit-only approach rather than a limitation of this particular model. Architectural
+    variants, additional training data, a variational AE, latent-density scores and hour-segmented thresholds all remain at
+    approximately 80--82\pct. The 91 missed frauds lie on the legitimate manifold, and no unsupervised combination reaches
+    85\pct\ (the union of detectors reaches 82.5\pct\ at 1.77\pct\ FPR).
+  \item Among the unsupervised detectors, the autoencoder performs best by a considerable margin: it exceeds the best PCA
+    baseline by 7.6 percentage points and the Isolation Forest by 23.3 percentage points at the same FPR on 473 frauds, and
+    it also leads on the temporal split.
+  \item When labels are used, the criterion is met. Evaluated out-of-fold on all 473 frauds, with thresholds determined
+    exclusively on legitimate data, gradient boosting attains \textbf{89.2\pct} (86.1\pct--91.7\pct), and the autoencoder
+    fine-tuned with a margin loss attains \textbf{87.3\pct}. About 50 labelled frauds per fold suffice for a tree-based
+    model. Adding the AE residual as a feature has no measurable effect (0.4 percentage points).
+  \item A fixed legitimate-quantile threshold does not remain valid over two days of traffic: the supervised model would
+    operate at an FPR of 2.20\pct. Re-estimating the quantile on a rolling window of recent legitimate traffic is therefore
+    an essential part of the detector. Both labelled models retain 85.4\pct\ recall on later frauds and remain above 85\pct\
+    across model seeds and legitimate splits.
+  \item Evading the legit-only AE requires a white-box attacker to apply a median $L_2$ budget of 12 standardised units,
+    which exceeds half the distance of a fraud to the mean legitimate transaction, and to alter precisely those features that
+    make frauds detectable.
+  \item \textbf{Recommendation:} deploy the supervised classifier for recall on known fraud patterns together with the
+    legit-only autoencoder for departures from normal traffic, both behind a rolling threshold, and treat account-level
+    context as the next source of recall.
+\end{enumerate}
+
+% ================================================================ appendix
+\appendix
+\section{Reproducibility}\label{app:repro}
+
+The figures in this report are taken from \texttt{report/report.md}, which is rendered from JSON artifacts by \texttt{fraud-ae report} (template \texttt{report/report\_template.md}); a unit test fails if the rendered report and the artifacts disagree. This \LaTeX{} version was prepared by hand from that file; the counts 424 and 382 of 473 frauds follow from the reported recalls. The v1 study
+can be reproduced on a CPU in approximately ten minutes, and the v2 study requires about one hour more:
+
+{\footnotesize\begin{verbatim}
+uv sync --group dev
+# phases 1-4
+uv run fraud-ae all --config configs/base.toml --run runs/ae/ae_base
+scripts/ablations/run_ablations.sh          # all v1 variants, baselines, comparison
+scripts/v2/run_v2_protocol.sh        # pooled protocol, data seeds, diagnosis (~ 5 min)
+scripts/v2/run_v2_unsupervised.sh    # legit-only candidates, pre-registered pick (~ 8 min)
+scripts/v2/run_v2_supervised.sh      # eight labelled methods, few-label curve (~ 25 min)
+scripts/v2/run_v2_robustness.sh      # variance runs, rolling threshold, evasion (~ 12 min)
+# render this report; format, lint, tests
+uv run fraud-ae report && scripts/check.sh
+\end{verbatim}}
+
+\paragraph{Artifact map.}
+
+\begin{itemize}[nosep]
+  \item Section~\ref{sec:data}: \texttt{data/processed*/data\_report.json}.
+  \item Section~\ref{sec:model}: \texttt{runs/<run>/train\_summary.json}.
+  \item Section~\ref{sec:scoring} (validation columns): \texttt{runs/<run>/threshold.json}.
+  \item Sections~\ref{sec:protocol}--\ref{sec:results}: \texttt{runs/<run>/metrics.json}; \texttt{results/v1/comparison.md}
+    (all 21 v1 runs in one table).
+  \item Section~\ref{res:pooled}: \texttt{runs/ae/ae\_pooled/diagnostics.json}; \texttt{results/v2/v2\_protocol.md}.
+  \item Sections~\ref{res:ceiling}--\ref{res:labels}: \texttt{results/v2/v2\_unsupervised.md},
+    \texttt{results/v2/v2\_supervised.md}, \texttt{results/v2/v2\_few\_label.md}; \texttt{runs/supervised/sup\_<method>/folds.json} and
+    \texttt{few\_label.json}.
+  \item Section~\ref{res:robust}: \texttt{results/v2/v2\_robustness.json}.
+\end{itemize}
+
+\paragraph{Development record.} The prompt log of the AI-assisted development is stored in
+\texttt{report/prompt\_log.md}. Design decisions are recorded in \texttt{docs/en/ARCHITECTURE.md}.
+
+% ================================================================ references
+\renewcommand{\refname}{References}
+\addcontentsline{toc}{section}{References}
+\begin{thebibliography}{99}\small
+  \bibitem{ref:dal} A.~Dal~Pozzolo, O.~Caelen, R.~A.~Johnson, G.~Bontempi, ``Calibrating probability with undersampling for
+    unbalanced classification,'' \emph{IEEE Symposium Series on Computational Intelligence (SSCI)}, 2015, pp.~159--166.
+  \bibitem{ref:kaggle} ULB Machine Learning Group, \emph{Credit Card Fraud Detection} dataset, Kaggle,
+    \url{https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud}.
+  \bibitem{ref:an} J.~An, S.~Cho, ``Variational autoencoder based anomaly detection using reconstruction probability,''
+    \emph{Special Lecture on IE}, vol.~2, no.~1, 2015, pp.~1--18.
+  \bibitem{ref:sakurada} M.~Sakurada, T.~Yairi, ``Anomaly detection using autoencoders with nonlinear dimensionality
+    reduction,'' \emph{Proceedings of the MLSDA Workshop}, 2014, pp.~4--11.
+  \bibitem{ref:liu} F.~T.~Liu, K.~M.~Ting, Z.-H.~Zhou, ``Isolation Forest,'' \emph{IEEE International Conference on Data
+    Mining (ICDM)}, 2008, pp.~413--422.
+  \bibitem{ref:chandola} V.~Chandola, A.~Banerjee, V.~Kumar, ``Anomaly detection: A survey,'' \emph{ACM Computing Surveys},
+    vol.~41, no.~3, 2009, pp.~1--58.
+  \bibitem{ref:wilson} E.~B.~Wilson, ``Probable inference, the law of succession, and statistical inference,''
+    \emph{Journal of the American Statistical Association}, vol.~22, no.~158, 1927, pp.~209--212.
+  \bibitem{ref:pytorch} PyTorch documentation, \url{https://pytorch.org/docs/}; scikit-learn documentation,
+    \url{https://scikit-learn.org/stable/}.
+  \bibitem{ref:ruff} L.~Ruff, R.~A.~Vandermeulen, N.~Görnitz, A.~Binder, E.~Müller, K.-R.~Müller, M.~Kloft, ``Deep
+    semi-supervised anomaly detection,'' \emph{International Conference on Learning Representations (ICLR)}, 2020.
+  \bibitem{ref:madry} A.~Madry, A.~Makelov, L.~Schmidt, D.~Tsipras, A.~Vladu, ``Towards deep learning models resistant to
+    adversarial attacks,'' \emph{International Conference on Learning Representations (ICLR)}, 2018.
+\end{thebibliography}
+
+\end{document}
